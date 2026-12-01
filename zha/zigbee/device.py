@@ -1634,15 +1634,23 @@ class ZigbeeDevice(BaseDevice[ZigpyDevice]):
             self.update_available(False)
             return
 
-        self._checkins_missed_count += 1
-        self.debug(
-            "Attempting to checkin with device - missed checkins: %s",
-            self._checkins_missed_count,
-        )
-        # Check again after the interval. An answer is a message from the device,
-        # which resets the count and pushes the check out
-        self._availability_timeout.reschedule(random.uniform(*_CHECKIN_INTERVAL))
         async with self._gateway.availability_check_semaphore:
+            if (
+                self.last_seen is not None
+                and time.time() - self.last_seen < self.consider_unavailable_time
+            ):
+                # Seen while waiting for a free ping slot
+                self._schedule_availability_check()
+                return
+
+            self._checkins_missed_count += 1
+            self.debug(
+                "Attempting to checkin with device - missed checkins: %s",
+                self._checkins_missed_count,
+            )
+            # Check again after the interval, counted from this ping. An answer is a
+            # message from the device, which resets the count and pushes the check out
+            self._availability_timeout.reschedule(random.uniform(*_CHECKIN_INTERVAL))
             await safe_read(
                 basic, [ATTR_MANUFACTURER], allow_cache=False, only_cache=False
             )

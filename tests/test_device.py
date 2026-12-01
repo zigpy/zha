@@ -645,6 +645,51 @@ async def test_check_available_waits_for_pending_ping(
     assert zha_device.available is False
 
 
+async def test_check_available_waits_for_a_ping_slot(
+    zha_gateway: Gateway,
+) -> None:
+    """Test a check waiting for a free ping slot re-checks the device first."""
+    zigpy_dev = zigpy_device_mains(zha_gateway, with_basic_cluster=True)
+    zha_device = await join_zigpy_device(zha_gateway, zigpy_dev)
+    basic_cluster = zigpy_dev.endpoints[3].basic
+
+    # we want to test the device availability handling alone
+    zha_gateway.global_updater.stop()
+    basic_cluster.read_attributes.reset_mock()
+
+    # All ping slots are taken when the check comes due, and the device sends a
+    # message while the check waits for one
+    slots = asyncio.Semaphore(0)
+    zha_gateway.availability_check_semaphore = slots
+    zigpy_dev.last_seen = time.time() - zha_device.consider_unavailable_time - 2
+    await asyncio.sleep(_CHECKIN_WAIT)
+    zigpy_dev.last_seen = time.time()
+    slots.release()
+    await _send_time_changed(zha_gateway, 1)
+
+    # So the check sends no ping and counts no missed check-in
+    assert basic_cluster.read_attributes.await_count == 0
+    assert zha_device._checkins_missed_count == 0
+    assert zha_device.available is True
+
+    # A check that waits 45 seconds for a slot sends its ping once it has one
+    slots = asyncio.Semaphore(0)
+    zha_gateway.availability_check_semaphore = slots
+    zigpy_dev.last_seen = time.time() - zha_device.consider_unavailable_time - 2
+    await asyncio.sleep(_CHECKIN_WAIT + 45)
+    assert basic_cluster.read_attributes.await_count == 0
+    slots.release()
+    await _send_time_changed(zha_gateway, 1)
+    assert basic_cluster.read_attributes.await_count == 1
+
+    # and the next check comes the interval after that ping, not earlier
+    await _send_time_changed(zha_gateway, 20)
+    assert basic_cluster.read_attributes.await_count == 1
+    await _send_time_changed(zha_gateway, _CHECKIN_WAIT - 20)
+    assert basic_cluster.read_attributes.await_count == 2
+    assert zha_device.available is True
+
+
 async def test_check_available_armed_without_initialization(
     zha_gateway: Gateway,
 ) -> None:
