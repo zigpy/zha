@@ -556,6 +556,15 @@ async def test_check_available_recent_last_seen_makes_available(
         assert zha_device.available is True
         assert async_initialize.await_count == 1
 
+    # Also a device whose initialization never finished
+    zigpy_dev.last_seen = None
+    await _send_time_changed(zha_gateway, _CHECKIN_WAIT)
+    assert zha_device.available is False
+    zha_device.status = DeviceStatus.CREATED
+    zigpy_dev.last_seen = time.time()
+    await zha_gateway.async_block_till_done()
+    assert zha_device.available is True
+
     # A device that left the network stays unavailable
     zha_gateway.device_left(zigpy_dev)
     await zha_gateway.async_block_till_done()
@@ -604,10 +613,9 @@ async def test_check_available_armed_without_initialization(
     zigpy_dev.last_seen = time.time() - consider_unavailable_time - 2
     zha_gateway.application_controller.devices[zigpy_dev.ieee] = zigpy_dev
 
-    # e.g. a join whose configuration failed
+    # e.g. a join whose configuration failed: the device is never initialized
     zha_device = zha_gateway.get_or_create_device(zigpy_dev)
     zha_device.available = True
-    zha_device.status = DeviceStatus.INITIALIZED
 
     await _send_time_changed(zha_gateway, 3 * _CHECKIN_WAIT)
     assert zigpy_dev.endpoints[3].basic.read_attributes.await_count == 2
@@ -623,8 +631,12 @@ async def test_check_available_not_rearmed_after_shutdown(
 
     await zha_gateway.shutdown()
     await zha_device.async_initialize(from_cache=True)
-    zigpy_dev.last_seen = time.time() - zha_device.consider_unavailable_time - 2
+    assert zha_device._availability_timeout._timer is None
 
+    # Not even a timeout that is already due, or a rebuilt device
+    zha_device._availability_check_due()
+    assert zha_device._availability_check_task is None
+    await zha_device.async_rebuild_from_zigpy_device(zigpy_dev)
     assert zha_device._availability_timeout._timer is None
 
 

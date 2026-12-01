@@ -1527,7 +1527,7 @@ class ZigbeeDevice(BaseDevice[ZigpyDevice]):
         # without a message, e.g. a rejoin that keeps the network address
         if (
             not self._availability_check_stopped
-            and self.status is DeviceStatus.INITIALIZED
+            and not self._gateway.shutting_down
             and not self.available
             and self.last_seen is not None
             and time.time() - self.last_seen < self.consider_unavailable_time
@@ -1536,7 +1536,7 @@ class ZigbeeDevice(BaseDevice[ZigpyDevice]):
 
     def _schedule_availability_check(self) -> None:
         """Schedule the availability check for when the last message ages out."""
-        if self._availability_check_stopped:
+        if self._availability_check_stopped or self._gateway.shutting_down:
             return
 
         if self.last_seen is not None:
