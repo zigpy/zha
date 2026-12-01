@@ -153,9 +153,6 @@ CHILD_DEVICE_ALLOWLIST: Final[tuple[ChildDeviceMatch, ...]] = (
         manufacturers=frozenset({"HOBEIAN"}), models=frozenset({"ZG-301Z-2CH"})
     ),
     ChildDeviceMatch(
-        manufacturers=frozenset({"NodOn"}), models=frozenset({"SIN-4-2-20"})
-    ),
-    ChildDeviceMatch(
         manufacturers=frozenset({"SDevices"}),
         models=frozenset({"SBDV-00199", "SBDV-00200"}),
     ),
