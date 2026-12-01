@@ -11,13 +11,16 @@ import contextlib
 import copy
 import dataclasses
 from dataclasses import dataclass
+from datetime import datetime
 from enum import Enum
-from functools import cached_property
+from functools import cached_property, partial
 import logging
+import random
 import time
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final
 
+from zigpy.datastructures import ReschedulableTimeout
 from zigpy.device import (
     BaseDevice as ZigpyBaseDevice,
     GreenPowerDevice as ZigpyGreenPowerDevice,
@@ -113,7 +116,10 @@ if TYPE_CHECKING:
     from zha.application.gateway import Gateway
 
 _LOGGER = logging.getLogger(__name__)
+# Pings sent to a device whose last message aged out before it is marked unavailable
 _CHECKIN_GRACE_PERIODS = 2
+# Seconds between those pings, and between the checks waiting for startup polling
+_CHECKIN_INTERVAL = (30, 45)
 DIAGNOSTICS_JSON_VERSION = 3
 
 
@@ -775,6 +781,9 @@ class BaseDevice[ZigpyDeviceT: ZigpyBaseDevice](LogMixin, EventBase):
     async def _check_available(self, *_: Any) -> None:
         raise NotImplementedError
 
+    def stop_availability_check(self) -> None:
+        """Stop checking the device's availability."""
+
     def update_available(self, available: bool) -> None:
         """Update device availability and signal entities."""
         self._update_available(available, was_available=self.available)
@@ -1334,6 +1343,15 @@ class ZigbeeDevice(BaseDevice[ZigpyDevice]):
             self._endpoints[endpoint.endpoint_id] = ep
             self._on_remove_callbacks.append(ep.on_remove)
 
+        # Availability follows the device's messages: zigpy emits
+        # `device_last_seen_updated` for every frame received from the device, which
+        # pushes the availability check out to when that frame ages out
+        self._availability_timeout = ReschedulableTimeout(self._availability_check_due)
+        self._availability_check_task: asyncio.Task | None = None
+        zigpy_device.add_listener(self)
+        self._on_remove_callbacks.append(partial(zigpy_device.remove_listener, self))
+        self._on_remove_callbacks.append(self.stop_availability_check)
+
     def _is_child_device_allowlisted(self) -> bool:
         """Whether the device's output endpoints are split into child devices.
 
@@ -1483,10 +1501,70 @@ class ZigbeeDevice(BaseDevice[ZigpyDevice]):
         """Return the device signature reported in the device info."""
         return self.zigbee_signature
 
-    async def _check_available(self, *_: Any) -> None:
-        # don't flip the availability state of the coordinator
-        if self.is_active_coordinator:
+    async def async_initialize(self, from_cache: bool = False) -> None:
+        """Initialize the device and schedule its availability check."""
+        # Before the initialization, which can fail, so the device is still checked
+        self._schedule_availability_check()
+        await super().async_initialize(from_cache)
+
+    def device_last_seen_updated(self, last_seen: datetime | None) -> None:
+        """Handle the zigpy device's `last_seen` changing (zigpy device listener)."""
+        self._schedule_availability_check()
+
+    def _schedule_availability_check(self) -> None:
+        """Schedule the availability check for when the last message ages out."""
+        if self.last_seen is not None:
+            age = time.time() - self.last_seen
+            if age < self.consider_unavailable_time:
+                # A recent message: the device checked in
+                self._checkins_missed_count = 0
+                self._availability_timeout.reschedule(
+                    self.consider_unavailable_time - age
+                )
+                return
+
+        # The check is overdue (at startup, or a device with no messages yet): run it
+        # after the interval, like the next pass of a periodic check would. Once the
+        # pings have started, they schedule the next check themselves
+        if self._checkins_missed_count == 0:
+            self._availability_timeout.reschedule(random.uniform(*_CHECKIN_INTERVAL))
+
+    def _availability_check_due(self) -> None:
+        """Run the availability check (the timeout's callback)."""
+        task = self._availability_check_task
+        if task is not None and not task.done():
+            # Still waiting for a ping: check again later
+            self._availability_timeout.reschedule(random.uniform(*_CHECKIN_INTERVAL))
             return
+
+        self._availability_check_task = self._gateway.async_create_task(
+            self._check_available(),
+            name=f"({self.nwk},{self.model})_check_available",
+            eager_start=True,
+        )
+
+    def stop_availability_check(self) -> None:
+        """Cancel the scheduled and the running availability check."""
+        self._availability_timeout.cancel()
+        if self._availability_check_task is not None:
+            self._availability_check_task.cancel()
+            self._availability_check_task = None
+
+    async def _check_available(self, *_: Any) -> None:
+        """Check a device whose last message is due to age out.
+
+        The device becomes available again with its next message
+        (`Gateway.handle_message`), so this only ever marks it unavailable.
+        """
+        # don't flip the availability state of the coordinator, or of a former one
+        if self.is_coordinator:
+            return
+
+        if not self._gateway.config.allow_polling:
+            # Startup polling is still running: check once it's done
+            self._availability_timeout.reschedule(random.uniform(*_CHECKIN_INTERVAL))
+            return
+
         if self.last_seen is None:
             self.debug("last_seen is None, marking the device unavailable")
             self.update_available(False)
@@ -1494,44 +1572,43 @@ class ZigbeeDevice(BaseDevice[ZigpyDevice]):
 
         difference = time.time() - self.last_seen
         if difference < self.consider_unavailable_time:
-            self.debug(
-                "Device seen - marking the device available and resetting counter"
-            )
-            self.update_available(True)
-            self._checkins_missed_count = 0
+            # Seen since the check was scheduled
+            self._schedule_availability_check()
             return
 
-        if self._gateway.config.allow_polling:
-            if (
-                self._checkins_missed_count >= _CHECKIN_GRACE_PERIODS
-                or self.manufacturer == "LUMI"
-                or not self._endpoints
-            ):
-                self.debug(
-                    (
-                        "last_seen is %s seconds ago and ping attempts have been exhausted,"
-                        " marking the device unavailable"
-                    ),
-                    difference,
-                )
-                self.update_available(False)
-                return
-
-            self._checkins_missed_count += 1
+        if (
+            self._checkins_missed_count >= _CHECKIN_GRACE_PERIODS
+            or self.manufacturer == "LUMI"
+            or not self._endpoints
+        ):
             self.debug(
-                "Attempting to checkin with device - missed checkins: %s",
-                self._checkins_missed_count,
+                (
+                    "last_seen is %s seconds ago and ping attempts have been exhausted,"
+                    " marking the device unavailable"
+                ),
+                difference,
             )
-            basic = self.basic_cluster
-            if basic is None:
-                self.debug("does not have a mandatory basic cluster")
-                self.update_available(False)
-                return
-            res = await safe_read(
+            self.update_available(False)
+            return
+
+        basic = self.basic_cluster
+        if basic is None:
+            self.debug("does not have a mandatory basic cluster")
+            self.update_available(False)
+            return
+
+        self._checkins_missed_count += 1
+        self.debug(
+            "Attempting to checkin with device - missed checkins: %s",
+            self._checkins_missed_count,
+        )
+        # Check again after the interval. An answer is a message from the device,
+        # which resets the count and pushes the check out
+        self._availability_timeout.reschedule(random.uniform(*_CHECKIN_INTERVAL))
+        async with self._gateway.availability_check_semaphore:
+            await safe_read(
                 basic, [ATTR_MANUFACTURER], allow_cache=False, only_cache=False
             )
-            if res.get(ATTR_MANUFACTURER) is not None:
-                self._checkins_missed_count = 0
 
     @property
     def extended_device_info(self) -> ExtendedDeviceInfo:

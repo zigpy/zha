@@ -143,11 +143,22 @@ async def _send_time_changed(zha_gateway: Gateway, seconds: int):
     await zha_gateway.async_block_till_done(wait_background_tasks=True)
 
 
+@pytest.fixture(autouse=True)
+def fixed_checkin_interval() -> Iterator[None]:
+    """Make the time between two availability checks exactly 30 seconds."""
+    with patch("zha.zigbee.device._CHECKIN_INTERVAL", (30, 30)):
+        yield
+
+
+# Just past the next availability check
+_CHECKIN_WAIT = 31
+
+
 async def test_check_available_success(
     zha_gateway: Gateway,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """Check device availability success on 1st try."""
+    """Check device availability success on 2nd try."""
     device_with_basic_cluster = zigpy_device_mains(zha_gateway, with_basic_cluster=True)
     zha_device = await join_zigpy_device(zha_gateway, device_with_basic_cluster)
     basic_cluster = device_with_basic_cluster.endpoints[3].basic
@@ -155,34 +166,38 @@ async def test_check_available_success(
     assert not zha_device.is_coordinator
     assert not zha_device.is_active_coordinator
 
+    # we want to test the device availability handling alone
+    zha_gateway.global_updater.stop()
+
     basic_cluster.read_attributes.reset_mock()
     device_with_basic_cluster.last_seen = None
     assert zha_device.available is True
-    await _send_time_changed(zha_gateway, zha_device.consider_unavailable_time + 2)
+    await _send_time_changed(zha_gateway, _CHECKIN_WAIT)
     assert zha_device.available is False
     assert basic_cluster.read_attributes.await_count == 0
 
-    device_with_basic_cluster.last_seen = (
-        time.time() - zha_device.consider_unavailable_time - 100
-    )
-    _seens = [time.time(), device_with_basic_cluster.last_seen]
+    pings = 0
 
-    def _update_last_seen(*args, **kwargs):  # pylint: disable=unused-argument
-        new_last_seen = _seens.pop()
-        device_with_basic_cluster.last_seen = new_last_seen
+    def _answer_second_ping(*args, **kwargs):  # pylint: disable=unused-argument
+        nonlocal pings
+        pings += 1
+        if pings == 2:
+            # The answer is a message from the device
+            device_with_basic_cluster.last_seen = time.time()
+            zha_gateway.handle_message(
+                device_with_basic_cluster, 0x0104, general.Basic.cluster_id, 3, 1, b""
+            )
 
-    basic_cluster.read_attributes.side_effect = _update_last_seen
+    basic_cluster.read_attributes.side_effect = _answer_second_ping
 
     for entity in zha_device.platform_entities.values():
         entity.emit = mock.MagicMock(wraps=entity.emit)
 
-    # we want to test the device availability handling alone
-    zha_gateway.global_updater.stop()
-
-    # successfully ping zigpy device, but zha_device is not yet available
-    await _send_time_changed(
-        zha_gateway, zha_gateway._device_availability_checker.__polling_interval + 1
+    # An old message: the device is pinged, without an answer
+    device_with_basic_cluster.last_seen = (
+        time.time() - zha_device.consider_unavailable_time - 100
     )
+    await _send_time_changed(zha_gateway, _CHECKIN_WAIT)
     assert basic_cluster.read_attributes.await_count == 1
     assert basic_cluster.read_attributes.await_args[0][0] == ["manufacturer"]
     assert zha_device.available is False
@@ -192,23 +207,8 @@ async def test_check_available_success(
         assert not entity.available
         entity.emit.reset_mock()
 
-    # There was traffic from the device: pings, but not yet available
-    await _send_time_changed(
-        zha_gateway, zha_gateway._device_availability_checker.__polling_interval + 1
-    )
-    assert basic_cluster.read_attributes.await_count == 2
-    assert basic_cluster.read_attributes.await_args[0][0] == ["manufacturer"]
-    assert zha_device.available is False
-
-    for entity in zha_device.platform_entities.values():
-        entity.emit.assert_not_called()
-        assert not entity.available
-        entity.emit.reset_mock()
-
-    # There was traffic from the device: don't try to ping, marked as available
-    await _send_time_changed(
-        zha_gateway, zha_gateway._device_availability_checker.__polling_interval + 1
-    )
+    # The second ping is answered, which makes the device available
+    await _send_time_changed(zha_gateway, _CHECKIN_WAIT)
     assert basic_cluster.read_attributes.await_count == 2
     assert basic_cluster.read_attributes.await_args[0][0] == ["manufacturer"]
     assert zha_device.available is True
@@ -218,6 +218,11 @@ async def test_check_available_success(
         entity.emit.assert_called()
         assert entity.available
         entity.emit.reset_mock()
+
+    # Its message is recent, so it isn't pinged again
+    await _send_time_changed(zha_gateway, _CHECKIN_WAIT)
+    assert basic_cluster.read_attributes.await_count == 2
+    assert zha_device.available is True
 
     assert "Device is not on the network, marking unavailable" not in caplog.text
     zha_device.on_network = False
@@ -326,23 +331,20 @@ async def test_check_available_unsuccessful(
     zha_device = await join_zigpy_device(zha_gateway, device_with_basic_cluster)
     basic_cluster = device_with_basic_cluster.endpoints[3].basic
 
+    # we want to test the device availability handling alone
+    zha_gateway.global_updater.stop()
+
     assert zha_device.available is True
     assert basic_cluster.read_attributes.await_count == 0
-
-    device_with_basic_cluster.last_seen = (
-        time.time() - zha_device.consider_unavailable_time - 2
-    )
 
     for entity in zha_device.platform_entities.values():
         entity.emit = mock.MagicMock(wraps=entity.emit)
 
-    # we want to test the device availability handling alone
-    zha_gateway.global_updater.stop()
-
-    # unsuccessfully ping zigpy device, but zha_device is still available
-    await _send_time_changed(
-        zha_gateway, zha_gateway._device_availability_checker.__polling_interval + 1
+    # the last message ages out: ping the device, but it is still available
+    device_with_basic_cluster.last_seen = (
+        time.time() - zha_device.consider_unavailable_time - 2
     )
+    await _send_time_changed(zha_gateway, _CHECKIN_WAIT)
 
     assert basic_cluster.read_attributes.await_count == 1
     assert basic_cluster.read_attributes.await_args[0][0] == ["manufacturer"]
@@ -354,9 +356,7 @@ async def test_check_available_unsuccessful(
         entity.emit.reset_mock()
 
     # still no traffic, but zha_device is still available
-    await _send_time_changed(
-        zha_gateway, zha_gateway._device_availability_checker.__polling_interval + 1
-    )
+    await _send_time_changed(zha_gateway, _CHECKIN_WAIT)
 
     assert basic_cluster.read_attributes.await_count == 2
     assert basic_cluster.read_attributes.await_args[0][0] == ["manufacturer"]
@@ -368,9 +368,7 @@ async def test_check_available_unsuccessful(
         entity.emit.reset_mock()
 
     # not even trying to update, device is unavailable
-    await _send_time_changed(
-        zha_gateway, zha_gateway._device_availability_checker.__polling_interval + 1
-    )
+    await _send_time_changed(zha_gateway, _CHECKIN_WAIT)
 
     assert basic_cluster.read_attributes.await_count == 2
     assert basic_cluster.read_attributes.await_args[0][0] == ["manufacturer"]
@@ -380,6 +378,17 @@ async def test_check_available_unsuccessful(
         entity.emit.assert_called()
         assert not entity.available
         entity.emit.reset_mock()
+
+    # and it's not pinged again until it sends something
+    await _send_time_changed(zha_gateway, 10 * _CHECKIN_WAIT)
+    assert basic_cluster.read_attributes.await_count == 2
+
+    device_with_basic_cluster.last_seen = time.time()
+    zha_gateway.handle_message(
+        device_with_basic_cluster, 0x0104, general.OnOff.cluster_id, 3, 1, b""
+    )
+    await _send_time_changed(zha_gateway, _CHECKIN_WAIT)
+    assert zha_device.available is True
 
 
 async def test_check_available_no_basic_cluster(
@@ -394,14 +403,11 @@ async def test_check_available_no_basic_cluster(
 
     assert zha_device.available is True
 
+    assert "does not have a mandatory basic cluster" not in caplog.text
     device_without_basic.last_seen = (
         time.time() - zha_device.consider_unavailable_time - 2
     )
-
-    assert "does not have a mandatory basic cluster" not in caplog.text
-    await _send_time_changed(
-        zha_gateway, zha_gateway._device_availability_checker.__polling_interval + 1
-    )
+    await _send_time_changed(zha_gateway, _CHECKIN_WAIT)
 
     assert zha_device.available is False
     assert "does not have a mandatory basic cluster" in caplog.text
@@ -426,10 +432,102 @@ async def test_check_available_skips_stale_coordinator(
     assert zha_device.available is True
 
     old_coord_dev.last_seen = time.time() - zha_device.consider_unavailable_time - 2
-    await _send_time_changed(
-        zha_gateway, zha_gateway._device_availability_checker.__polling_interval + 1
-    )
+    await _send_time_changed(zha_gateway, _CHECKIN_WAIT)
 
+    assert zha_device.available is True
+
+
+async def test_check_available_timer_follows_messages(
+    zha_gateway: Gateway,
+) -> None:
+    """Test every message pushes the availability check out."""
+    zigpy_dev = zigpy_device_mains(zha_gateway, with_basic_cluster=True)
+    zha_device = await join_zigpy_device(zha_gateway, zigpy_dev)
+    basic_cluster = zigpy_dev.endpoints[3].basic
+
+    # we want to test the device availability handling alone
+    zha_gateway.global_updater.stop()
+    basic_cluster.read_attributes.reset_mock()
+
+    # The test's event loop time runs ahead of the wall clock
+    loop = asyncio.get_running_loop()
+    offset = time.time() - loop.time()
+
+    def now() -> float:
+        return loop.time() + offset
+
+    with patch("zha.zigbee.device.time.time", now):
+        # The last message ages out in 100 seconds
+        zigpy_dev.last_seen = now() - zha_device.consider_unavailable_time + 100
+        await _send_time_changed(zha_gateway, 50)
+        assert basic_cluster.read_attributes.await_count == 0
+
+        # A new message 50 seconds before that pushes the check out
+        zigpy_dev.last_seen = now()
+        await _send_time_changed(zha_gateway, 100)
+        assert basic_cluster.read_attributes.await_count == 0
+        assert zha_device.available is True
+
+        # Until that message ages out: 10 seconds after that, the first ping is sent
+        await _send_time_changed(
+            zha_gateway, zha_device.consider_unavailable_time - 100 - 10
+        )
+        assert basic_cluster.read_attributes.await_count == 0
+        await _send_time_changed(zha_gateway, 20)
+        assert basic_cluster.read_attributes.await_count == 1
+        assert zha_device.available is True
+
+
+async def test_check_available_waits_for_startup_polling(
+    zha_gateway: Gateway,
+) -> None:
+    """Test devices are only pinged or marked unavailable once polling is allowed."""
+    zigpy_dev = zigpy_device_mains(zha_gateway, with_basic_cluster=True)
+    zha_device = await join_zigpy_device(zha_gateway, zigpy_dev)
+    basic_cluster = zigpy_dev.endpoints[3].basic
+
+    # we want to test the device availability handling alone
+    zha_gateway.global_updater.stop()
+    basic_cluster.read_attributes.reset_mock()
+
+    zha_gateway.config.allow_polling = False
+    zigpy_dev.last_seen = time.time() - zha_device.consider_unavailable_time - 2
+    await _send_time_changed(zha_gateway, 10 * _CHECKIN_WAIT)
+    assert basic_cluster.read_attributes.await_count == 0
+    assert zha_device.available is True
+
+    zha_gateway.config.allow_polling = True
+    await _send_time_changed(zha_gateway, _CHECKIN_WAIT)
+    assert basic_cluster.read_attributes.await_count == 1
+    await _send_time_changed(zha_gateway, 2 * _CHECKIN_WAIT)
+    assert basic_cluster.read_attributes.await_count == 2
+    assert zha_device.available is False
+
+
+async def test_check_available_stops_on_removal(
+    zha_gateway: Gateway,
+) -> None:
+    """Test a removed device is no longer checked."""
+    zigpy_dev = zigpy_device_mains(zha_gateway, with_basic_cluster=True)
+    zha_device = await join_zigpy_device(zha_gateway, zigpy_dev)
+    basic_cluster = zigpy_dev.endpoints[3].basic
+
+    # we want to test the device availability handling alone
+    zha_gateway.global_updater.stop()
+    basic_cluster.read_attributes.reset_mock()
+
+    # The check is due in 100 seconds
+    zigpy_dev.last_seen = time.time() - zha_device.consider_unavailable_time + 100
+
+    zha_gateway.device_removed(zigpy_dev)
+    await zha_gateway.async_block_till_done()
+
+    # Neither the scheduled check nor a later message runs a check
+    await _send_time_changed(zha_gateway, 200)
+    zigpy_dev.last_seen = time.time() - zha_device.consider_unavailable_time - 2
+    await _send_time_changed(zha_gateway, 10 * _CHECKIN_WAIT)
+
+    assert basic_cluster.read_attributes.await_count == 0
     assert zha_device.available is True
 
 
