@@ -59,7 +59,7 @@ from zha.application.gateway import Gateway
 from zha.application.helpers import DeviceOverridesConfiguration
 from zha.application.platforms import PlatformEntity, binary_sensor, sensor
 from zha.application.platforms.const import PHILIPS_REMOTE_CLUSTER
-from zha.application.platforms.light import HueLight
+from zha.application.platforms.light import HueLight, MinTransitionLight
 from zha.application.platforms.number import BaseNumber, NumberMode
 from zha.quirks import QUIRK_REGISTRY_ENTRY_ATTR, DeviceMatch, DeviceRegistry, ModelInfo
 from zha.units import UnitOfTime
@@ -175,6 +175,51 @@ async def test_device_override_picks_highest_priority(
     entities = list(zha_device.discover_entities())
     switch_entities = [e for e in entities if e.PLATFORM == Platform.SWITCH]
     assert len(switch_entities) == 1
+
+
+async def test_device_override_keeps_priority_within_platform(
+    zha_gateway: Gateway,
+) -> None:
+    """Test that an override keeps the highest-priority entity of its own platform."""
+
+    # A light override on a Philips light must not add the base Light (priority 0)
+    # next to HueLight (priority 1)
+    zigpy_device = await zigpy_device_from_json(
+        zha_gateway.application_controller,
+        "tests/data/devices/philips-lct014-0x01001a02.json",
+    )
+    zha_device = await join_zigpy_device(zha_gateway, zigpy_device)
+
+    zha_gateway.config.config.device_overrides = {
+        f"{zigpy_device.ieee}-11": DeviceOverridesConfiguration(type=Platform.LIGHT)
+    }
+
+    entities = list(zha_device.discover_entities())
+    light_entities = [e for e in entities if e.PLATFORM == Platform.LIGHT]
+    assert len(light_entities) == 1
+    assert isinstance(light_entities[0], HueLight)
+
+
+async def test_device_override_to_light_uses_vendor_light(
+    zha_gateway: Gateway,
+) -> None:
+    """Test that a switch overridden to a light gets the vendor's light entity."""
+
+    # The Sengled smart plug is not a light device type, so it is discovered as a
+    # switch. Overridden to a light, it must get MinTransitionLight, not Light.
+    zigpy_device = await zigpy_device_from_json(
+        zha_gateway.application_controller,
+        "tests/data/devices/sengled-e1c-nb7-0x0000001a.json",
+    )
+
+    zha_gateway.config.config.device_overrides = {
+        f"{zigpy_device.ieee}-1": DeviceOverridesConfiguration(type=Platform.LIGHT)
+    }
+
+    zha_device = await join_zigpy_device(zha_gateway, zigpy_device)
+
+    light = get_entity(zha_device, platform=Platform.LIGHT)
+    assert type(light) is MinTransitionLight
 
 
 async def test_device_override_filter_bypassing(
