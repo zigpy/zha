@@ -1348,9 +1348,20 @@ class ZigbeeDevice(BaseDevice[ZigpyDevice]):
         # pushes the availability check out to when that frame ages out
         self._availability_timeout = ReschedulableTimeout(self._availability_check_due)
         self._availability_check_task: asyncio.Task | None = None
+        self._availability_check_stopped = False
+        self._checkins_missed_count = 0
         zigpy_device.add_listener(self)
         self._on_remove_callbacks.append(partial(zigpy_device.remove_listener, self))
         self._on_remove_callbacks.append(self.stop_availability_check)
+
+        # Check the device from now on, also when its configuration or initialization
+        # fails. Without a running event loop, `async_initialize` schedules it
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            pass
+        else:
+            self._schedule_availability_check()
 
     def _is_child_device_allowlisted(self) -> bool:
         """Whether the device's output endpoints are split into child devices.
@@ -1511,8 +1522,23 @@ class ZigbeeDevice(BaseDevice[ZigpyDevice]):
         """Handle the zigpy device's `last_seen` changing (zigpy device listener)."""
         self._schedule_availability_check()
 
+        # A device that was seen recently is available, like the first message from
+        # it makes it (`Gateway.handle_message`). This also covers a join indication
+        # without a message, e.g. a rejoin that keeps the network address
+        if (
+            not self._availability_check_stopped
+            and self.status is DeviceStatus.INITIALIZED
+            and not self.available
+            and self.last_seen is not None
+            and time.time() - self.last_seen < self.consider_unavailable_time
+        ):
+            self.update_available(True)
+
     def _schedule_availability_check(self) -> None:
         """Schedule the availability check for when the last message ages out."""
+        if self._availability_check_stopped:
+            return
+
         if self.last_seen is not None:
             age = time.time() - self.last_seen
             if age < self.consider_unavailable_time:
@@ -1524,13 +1550,19 @@ class ZigbeeDevice(BaseDevice[ZigpyDevice]):
                 return
 
         # The check is overdue (at startup, or a device with no messages yet): run it
-        # after the interval, like the next pass of a periodic check would. Once the
-        # pings have started, they schedule the next check themselves
-        if self._checkins_missed_count == 0:
+        # after the interval, like the next pass of a periodic check would. While the
+        # pings run, they schedule the next check themselves. Once they are exhausted,
+        # only a device that is available again (without a recent message) needs one
+        if self._checkins_missed_count == 0 or (
+            self._checkins_missed_count >= _CHECKIN_GRACE_PERIODS and self.available
+        ):
             self._availability_timeout.reschedule(random.uniform(*_CHECKIN_INTERVAL))
 
     def _availability_check_due(self) -> None:
         """Run the availability check (the timeout's callback)."""
+        if self._availability_check_stopped or self._gateway.shutting_down:
+            return
+
         task = self._availability_check_task
         if task is not None and not task.done():
             # Still waiting for a ping: check again later
@@ -1544,7 +1576,11 @@ class ZigbeeDevice(BaseDevice[ZigpyDevice]):
         )
 
     def stop_availability_check(self) -> None:
-        """Cancel the scheduled and the running availability check."""
+        """Cancel the scheduled and the running availability check, for good.
+
+        A rebuild from a re-interviewed zigpy device starts checking it again.
+        """
+        self._availability_check_stopped = True
         self._availability_timeout.cancel()
         if self._availability_check_task is not None:
             self._availability_check_task.cancel()
@@ -1554,7 +1590,8 @@ class ZigbeeDevice(BaseDevice[ZigpyDevice]):
         """Check a device whose last message is due to age out.
 
         The device becomes available again with its next message
-        (`Gateway.handle_message`), so this only ever marks it unavailable.
+        (`Gateway.handle_message`, `device_last_seen_updated`), so this only ever
+        marks it unavailable.
         """
         # don't flip the availability state of the coordinator, or of a former one
         if self.is_coordinator:
