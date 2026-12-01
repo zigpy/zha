@@ -602,6 +602,49 @@ async def test_check_available_rechecks_device_available_again(
     assert zha_device.available is False
 
 
+async def test_check_available_waits_for_pending_ping(
+    zha_gateway: Gateway,
+) -> None:
+    """Test a check that comes due while a ping is pending sends no other ping."""
+    zigpy_dev = zigpy_device_mains(zha_gateway, with_basic_cluster=True)
+    zha_device = await join_zigpy_device(zha_gateway, zigpy_dev)
+    basic_cluster = zigpy_dev.endpoints[3].basic
+
+    # we want to test the device availability handling alone
+    zha_gateway.global_updater.stop()
+    basic_cluster.read_attributes.reset_mock()
+
+    ping_returns = asyncio.Event()
+
+    async def _slow_ping(*args, **kwargs):  # pylint: disable=unused-argument
+        await ping_returns.wait()
+        return {}, {}
+
+    basic_cluster.read_attributes.side_effect = _slow_ping
+
+    # The first ping is sent and doesn't return. `_send_time_changed` would wait
+    # for it, so let the time pass without waiting for the tasks
+    zigpy_dev.last_seen = time.time() - zha_device.consider_unavailable_time - 2
+    await asyncio.sleep(_CHECKIN_WAIT)
+    assert basic_cluster.read_attributes.await_count == 1
+
+    # The checks that come due meanwhile send no other ping
+    await asyncio.sleep(3 * _CHECKIN_WAIT)
+    assert basic_cluster.read_attributes.await_count == 1
+    assert zha_device.available is True
+
+    # Once it returns without an answer, the next check sends the second ping
+    ping_returns.set()
+    await _send_time_changed(zha_gateway, _CHECKIN_WAIT)
+    assert basic_cluster.read_attributes.await_count == 2
+    assert zha_device.available is True
+
+    # and the one after it marks the device unavailable
+    await _send_time_changed(zha_gateway, _CHECKIN_WAIT)
+    assert basic_cluster.read_attributes.await_count == 2
+    assert zha_device.available is False
+
+
 async def test_check_available_armed_without_initialization(
     zha_gateway: Gateway,
 ) -> None:
