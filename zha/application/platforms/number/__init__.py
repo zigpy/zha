@@ -34,7 +34,6 @@ from zha.application.platforms import (
     register_entity,
 )
 from zha.application.platforms.const import (
-    IKEA_AIR_PURIFIER_CLUSTER,
     SINOPE_MANUFACTURER_CLUSTER,
     TUYA_MANUFACTURER_CLUSTER,
 )
@@ -288,6 +287,8 @@ class NumberConfigurationEntity(BaseNumber, ZclPlatformEntity):
     _attr_native_step: float = 1.0
     _multiplier: float = 1
     _attribute_name: str
+    # Attributes the range is computed from, see `recompute_capabilities`
+    _capability_attribute_names: frozenset[str] = frozenset()
 
     def __init__(
         self,
@@ -395,8 +396,11 @@ class NumberConfigurationEntity(BaseNumber, ZclPlatformEntity):
         | AttributeWrittenEvent,
     ) -> None:
         """Handle value update from cluster."""
-        if event.attribute_name == self._attribute_name:
-            self.maybe_emit_state_changed_event()
+        if event.attribute_name in self._capability_attribute_names:
+            self.recompute_capabilities()
+        elif event.attribute_name != self._attribute_name:
+            return
+        self.maybe_emit_state_changed_event()
 
 
 @register_entity(AQARA_OPPLE_CLUSTER)
@@ -777,24 +781,6 @@ class TimerDurationMinutes(NumberConfigurationEntity):
     )
 
 
-@register_entity(IKEA_AIR_PURIFIER_CLUSTER)
-class FilterLifeTime(NumberConfigurationEntity):
-    """Representation of a ZHA filter lifetime configuration entity."""
-
-    _unique_id_suffix = "filter_life_time"
-    _attr_entity_category = EntityCategory.CONFIG
-    _attr_native_min_value: float = 0x00
-    _attr_native_max_value: float = 0xFFFFFFFF
-    _attr_native_unit_of_measurement: str = UnitOfTime.MINUTES
-    _attribute_name = "filter_life_time"
-    _attr_translation_key: str = "filter_life_time"
-    _cluster_id = IKEA_AIR_PURIFIER_CLUSTER
-
-    _cluster_match = ClusterMatch(
-        server_clusters=frozenset({IKEA_AIR_PURIFIER_CLUSTER}),
-    )
-
-
 @register_entity(Basic.cluster_id)
 class TiRouterTransmitPower(NumberConfigurationEntity):
     """Representation of a ZHA TI transmit power configuration entity."""
@@ -1026,6 +1012,14 @@ class ZCLHeatSetpointLimitEntity(ZCLTemperatureEntity):
     """Min or max heat setpoint setting on thermostats."""
 
     _attr_native_step: float = 0.5
+    _capability_attribute_names = frozenset(
+        {
+            Thermostat.AttributeDefs.abs_min_heat_setpoint_limit.name,
+            Thermostat.AttributeDefs.abs_max_heat_setpoint_limit.name,
+            Thermostat.AttributeDefs.min_heat_setpoint_limit.name,
+            Thermostat.AttributeDefs.max_heat_setpoint_limit.name,
+        }
+    )
 
     def recompute_capabilities(self) -> None:
         """Recompute capabilities."""

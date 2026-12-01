@@ -4,6 +4,7 @@ import asyncio
 from collections.abc import Iterator
 import logging
 import time
+from typing import Any
 from unittest import mock
 from unittest.mock import AsyncMock, call, patch
 
@@ -68,6 +69,7 @@ from zha.application.platforms.switch import Switch
 from zha.const import STATE_CHANGED
 from zha.exceptions import ZHAException
 from zha.quirks import DeviceMatch, DeviceRegistry, ModelInfo
+from zha.zigbee.cluster_config import initialize_cluster_configs
 from zha.zigbee.device import (
     ClusterBinding,
     Device,
@@ -273,6 +275,46 @@ async def test_on_network_emits_entity_availability(
     for entity in entities:
         assert entity.state.available is True
         assert any(diff.get("available") is True for diff in diffs[entity.unique_id])
+
+
+async def test_check_available_does_not_reinitialize_device_off_network(
+    zha_gateway: Gateway,
+) -> None:
+    """Test a device that left the network isn't re-initialized by every check."""
+    zigpy_dev = zigpy_device_mains(zha_gateway, with_basic_cluster=True)
+    zha_device = await join_zigpy_device(zha_gateway, zigpy_dev)
+    on_off_cluster = zigpy_dev.endpoints[3].on_off
+
+    # we want to test the device availability handling alone
+    zha_gateway.global_updater.stop()
+
+    # The device leaves the network right after it was last seen
+    zigpy_dev.last_seen = time.time()
+    zha_gateway.device_left(zigpy_dev)
+    await zha_gateway.async_block_till_done()
+    assert zha_device.available is False
+
+    on_off_cluster.read_attributes.reset_mock()
+
+    with patch.object(
+        zha_device, "async_initialize", wraps=zha_device.async_initialize
+    ) as async_initialize:
+        # Its last message is still recent for the next availability checks
+        for _ in range(3):
+            await zha_device._check_available()
+            await zha_gateway.async_block_till_done()
+
+        # It stays unavailable, and is not re-initialized while it is gone
+        assert zha_device.available is False
+        assert on_off_cluster.read_attributes.await_count == 0
+        assert async_initialize.await_count == 0
+
+        # Once it is back on the network, it is re-initialized once
+        zha_gateway.handle_message(zigpy_dev, 0x0104, 0x0006, 3, 1, b"")
+        await zha_gateway.async_block_till_done()
+
+        assert zha_device.available is True
+        assert async_initialize.await_count == 1
 
 
 async def test_check_available_unsuccessful(
@@ -965,6 +1007,47 @@ async def test_async_add_to_group_remove_from_group(
         )
 
 
+async def test_remove_group_with_stale_endpoint_member(
+    zha_gateway: Gateway,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Test removing a group whose member endpoint no longer exists on the device."""
+    zigpy_dev = zigpy_device(zha_gateway, with_basic_cluster=True)
+    zigpy_dev.endpoints[3].add_input_cluster(general.Groups.cluster_id)
+    zha_device = await join_zigpy_device(zha_gateway, zigpy_dev)
+
+    group: Group = zha_device.gateway.groups[0x1001]
+    await zha_device.async_add_endpoint_to_group(3, group.group_id)
+    assert (zha_device.ieee, 3) in group.zigpy_group.members
+    assert len(group.members) == 1
+
+    # The endpoint disappears (e.g. a different radio or a quirk change)
+    del zigpy_dev.endpoints[3]
+
+    await zha_gateway.async_remove_zigpy_group(group.group_id)
+
+    assert group.group_id not in zha_gateway.application_controller.groups
+    assert "Failed to remove endpoint: 3" not in caplog.text
+
+
+async def test_remove_stale_endpoint_from_group(zha_gateway: Gateway) -> None:
+    """Test removing a stale endpoint member drops the membership without a request."""
+    zigpy_dev = zigpy_device(zha_gateway, with_basic_cluster=True)
+    zigpy_dev.endpoints[3].add_input_cluster(general.Groups.cluster_id)
+    zha_device = await join_zigpy_device(zha_gateway, zigpy_dev)
+
+    group: Group = zha_device.gateway.groups[0x1001]
+    await zha_device.async_add_endpoint_to_group(3, group.group_id)
+    assert (zha_device.ieee, 3) in group.zigpy_group.members
+
+    del zigpy_dev.endpoints[3]
+
+    with patch("zigpy.zcl.Cluster.request", side_effect=AssertionError):
+        await zha_device.async_remove_endpoint_from_group(3, group.group_id)
+
+    assert (zha_device.ieee, 3) not in group.zigpy_group.members
+
+
 async def test_async_bind_to_group(
     zha_gateway: Gateway,
     caplog: pytest.LogCaptureFixture,
@@ -1129,6 +1212,41 @@ async def test_device_firmware_version_syncing(zha_gateway: Gateway) -> None:
             )
         )
     ]
+
+
+async def test_device_firmware_version_listener_not_duplicated(
+    zha_gateway: Gateway,
+) -> None:
+    """Test re-initializing a device keeps a single firmware version listener."""
+    zigpy_dev = await zigpy_device_from_json(
+        zha_gateway.application_controller,
+        "tests/data/devices/philips-sml001-0x42006bb7.json",
+    )
+    zha_device = await join_zigpy_device(zha_gateway, zigpy_dev)
+    update_entity = get_entity(zha_device, platform=Platform.UPDATE)
+    num_listeners = len(update_entity._listeners[STATE_CHANGED])
+
+    # The device becomes unavailable and available again a few times, and is
+    # re-initialized each time
+    for _ in range(3):
+        zha_device.update_available(False)
+        zha_device.update_available(True)
+        await zha_gateway.async_block_till_done()
+
+    assert len(update_entity._listeners[STATE_CHANGED]) == num_listeners
+
+    with patch.object(
+        zha_device,
+        "async_update_firmware_version",
+        wraps=zha_device.async_update_firmware_version,
+    ) as async_update_firmware_version:
+        update_entity._cluster.update_attribute(
+            Ota.AttributeDefs.current_file_version.id,
+            zigpy.types.uint32_t(0xABCD1234),
+        )
+
+    assert zha_device.firmware_version == "0xabcd1234"
+    assert async_update_firmware_version.mock_calls == [call("0xabcd1234")]
 
 
 async def test_quirks_v2_device_renaming(zha_gateway: Gateway) -> None:
@@ -2166,6 +2284,102 @@ async def test_reinitialize_after_on_remove_emits_events(
 
     assert len(zha_device.platform_entities) == entity_count
     assert event_listener.call_count == entity_count
+
+
+async def test_reinitialize_does_not_activate_live_entity_copies(
+    zha_gateway: Gateway,
+) -> None:
+    """Test that re-initializing a live device does not duplicate its listeners."""
+    zigpy_dev = await zigpy_device_from_json(
+        zha_gateway.application_controller,
+        "tests/data/devices/ikea-of-sweden-tradfri-on-off-switch.json",
+    )
+    zha_device = await join_zigpy_device(zha_gateway, zigpy_dev)
+    entities = dict(zha_device.platform_entities)
+
+    listener = mock.Mock()
+    zha_device.on_all_events(listener)
+
+    async def initialize_and_receive(*args: Any, **kwargs: Any) -> None:
+        # A sleepy remote becoming available again: it keeps sending commands
+        # while its attributes are read
+        zigpy_dev.packet_received(
+            zigpy.types.ZigbeePacket(
+                src_ep=1,
+                dst_ep=1,
+                tsn=1,
+                profile_id=zigpy.profiles.zha.PROFILE_ID,
+                cluster_id=general.OnOff.cluster_id,
+                data=zigpy.types.SerializableBytes(b"\x01\x01\x01"),
+            )
+        )
+        await initialize_cluster_configs(*args, **kwargs)
+
+    with patch(
+        "zha.zigbee.device.initialize_cluster_configs",
+        side_effect=initialize_and_receive,
+    ) as mock_initialize:
+        await zha_device.async_initialize(from_cache=False)
+
+    assert mock_initialize.call_count == 1
+
+    # The command emits a single zha_event
+    on_events = [
+        mock_call.args[0]
+        for mock_call in listener.mock_calls
+        if isinstance(mock_call.args[0], ZHAEvent)
+        and mock_call.args[0].data.get("command") == "on"
+    ]
+    assert len(on_events) == 1
+
+    # The live entities were kept rather than replaced by new copies
+    assert zha_device.platform_entities.keys() == entities.keys()
+    assert all(
+        zha_device.platform_entities[key] is entity for key, entity in entities.items()
+    )
+
+
+async def test_reinitialize_does_not_activate_live_entity_copies_renamed_by_quirk(
+    zha_gateway: Gateway,
+) -> None:
+    """Test that re-initializing skips copies of entities whose ID a quirk changed."""
+    registry = DeviceRegistry()
+    (
+        QuirkBuilder("CentraLite", "3405-L")
+        .change_entity_metadata(
+            function=lambda entity: isinstance(entity, LQISensor),
+            new_unique_id="custom_lqi_unique_id",
+        )
+        .add_to_registry(registry)
+    )
+    zigpy_dev = registry.resolve(
+        await zigpy_device_from_json(
+            zha_gateway.application_controller,
+            "tests/data/devices/centralite-3405-l-0x10025310.json",
+        )
+    )
+    zha_device = await join_zigpy_device(zha_gateway, zigpy_dev)
+    entities = dict(zha_device.platform_entities)
+    assert (Platform.SENSOR, "custom_lqi_unique_id") in entities
+
+    pending_during_reads: list[PlatformEntity] = []
+
+    async def initialize_and_capture(*args: Any, **kwargs: Any) -> None:
+        pending_during_reads.extend(zha_device._pending_entities)
+        await initialize_cluster_configs(*args, **kwargs)
+
+    with patch(
+        "zha.zigbee.device.initialize_cluster_configs",
+        side_effect=initialize_and_capture,
+    ):
+        await zha_device.async_initialize(from_cache=False)
+
+    # No copy of a live entity was activated, the renamed one included
+    assert pending_during_reads == []
+    assert zha_device.platform_entities.keys() == entities.keys()
+    assert all(
+        zha_device.platform_entities[key] is entity for key, entity in entities.items()
+    )
 
 
 async def test_remove_entity_no_event(zha_gateway: Gateway) -> None:
