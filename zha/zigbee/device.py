@@ -1542,10 +1542,16 @@ class ZigbeeDevice(BaseDevice[ZigpyDevice]):
         if self.last_seen is not None:
             age = time.time() - self.last_seen
             if age < self.consider_unavailable_time:
-                # A recent message: the device checked in
+                # A recent message: the device checked in. The deadline is fixed on
+                # the event loop's clock, so a later wall-clock correction can't
+                # move it: wait at most one window (a `last_seen` ahead of the
+                # clock), and `_check_available` re-reads the clock when it fires
                 self._checkins_missed_count = 0
                 self._availability_timeout.reschedule(
-                    self.consider_unavailable_time - age
+                    min(
+                        self.consider_unavailable_time - age,
+                        self.consider_unavailable_time,
+                    )
                 )
                 return
 

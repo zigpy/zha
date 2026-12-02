@@ -479,6 +479,44 @@ async def test_check_available_timer_follows_messages(
         assert zha_device.available is True
 
 
+async def test_check_available_last_seen_ahead_of_clock(
+    zha_gateway: Gateway,
+) -> None:
+    """Test a last_seen ahead of the wall clock delays the check by one window at most."""
+    zigpy_dev = zigpy_device_mains(zha_gateway, with_basic_cluster=True)
+    zha_device = await join_zigpy_device(zha_gateway, zigpy_dev)
+    basic_cluster = zigpy_dev.endpoints[3].basic
+    window = zha_device.consider_unavailable_time
+
+    # we want to test the device availability handling alone
+    zha_gateway.global_updater.stop()
+    basic_cluster.read_attributes.reset_mock()
+
+    # The test's event loop time runs ahead of the wall clock
+    loop = asyncio.get_running_loop()
+    offset = time.time() - loop.time()
+    skew = -86400.0
+
+    def now() -> float:
+        return loop.time() + offset + skew
+
+    with patch("zha.zigbee.device.time.time", now):
+        # The host's clock is a day behind, so the last message is a day in the future
+        zigpy_dev.last_seen = now() - skew
+
+        # The timer armed at the join fires and reschedules from that last_seen
+        await _send_time_changed(zha_gateway, window + 1)
+        assert basic_cluster.read_attributes.await_count == 0
+
+        # The clock syncs and the device stays silent: it is checked one window later
+        skew = 0.0
+        await _send_time_changed(zha_gateway, window - 10)
+        assert basic_cluster.read_attributes.await_count == 0
+        await _send_time_changed(zha_gateway, 20)
+        assert basic_cluster.read_attributes.await_count == 1
+        assert zha_device.available is True
+
+
 async def test_check_available_waits_for_startup_polling(
     zha_gateway: Gateway,
 ) -> None:
