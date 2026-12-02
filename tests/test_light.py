@@ -2788,6 +2788,10 @@ async def test_group_member_effects(zha_gateway: Gateway) -> None:
     entity: GroupEntity = get_group_entity(zha_group, platform=Platform.LIGHT)
     member_1 = get_entity(device_light_1, platform=Platform.LIGHT)
     member_2 = get_entity(device_light_2, platform=Platform.LIGHT)
+    group_cluster_on_off = zha_group.zigpy_group.endpoint[general.OnOff.cluster_id]
+    group_cluster_level = zha_group.zigpy_group.endpoint[
+        general.LevelControl.cluster_id
+    ]
     group_cluster_color = zha_group.zigpy_group.endpoint[lighting.Color.cluster_id]
 
     # member 1 has an effect of its own, like a light entity replaced by a quirk
@@ -2808,15 +2812,23 @@ async def test_group_member_effects(zha_gateway: Gateway) -> None:
         patch.object(member_1, "async_turn_on", member_1_turn_on_mock),
         patch.object(member_2, "async_turn_on", member_2_turn_on_mock),
     ):
-        # the effect goes to the member that lists it, not to the group
+        # the call goes to each member, with the effect on the member that lists
+        # it, and nothing goes to the group
+        group_cluster_on_off.request.reset_mock()
+        group_cluster_level.request.reset_mock()
         group_cluster_color.request.reset_mock()
-        await entity.async_turn_on(effect="candle")
+        await entity.async_turn_on(effect="candle", brightness=100)
         await zha_gateway.async_block_till_done()
 
-        assert member_1_turn_on_mock.mock_calls == [call(effect="candle")]
-        assert member_2_turn_on_mock.mock_calls == []
+        assert member_1_turn_on_mock.mock_calls == [
+            call(brightness=100, effect="candle")
+        ]
+        assert member_2_turn_on_mock.mock_calls == [call(brightness=100)]
+        assert group_cluster_on_off.request.mock_calls == []
+        assert group_cluster_level.request.mock_calls == []
         assert group_cluster_color.request.mock_calls == []
         assert entity.state.effect == "candle"
+        member_2_turn_on_mock.reset_mock()
 
         # turning the effect off on the group stops it on the member
         member_1_turn_on_mock.reset_mock()

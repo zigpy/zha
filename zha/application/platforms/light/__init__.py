@@ -1448,30 +1448,26 @@ class LightGroup(BaseSharedLight, GroupEntity):
         """Turn the entity on."""
         # Colorloop is the only effect with a Zigbee group command. Any other
         # effect in the group's effect list comes from a member (e.g. a light
-        # replaced by a quirk), so it is sent to each member that lists it,
-        # while the rest of the call still goes to the group.
-        effect = kwargs.get("effect")
-        member_effect = (
-            effect if effect not in (None, EFFECT_OFF, EFFECT_COLORLOOP) else None
-        )
-        if member_effect is not None:
-            kwargs["effect"] = None
-        elif effect == EFFECT_OFF:
+        # replaced by a quirk), so the call is sent to each member instead: as a
+        # group command, the rest of the call could reach a light after its
+        # effect and stop it.
+        effect = kwargs.pop("effect", None)
+        if effect not in (None, EFFECT_OFF, EFFECT_COLORLOOP):
+            await self._async_turn_on_members(effect, **kwargs)
+            return
+        if effect == EFFECT_OFF:
             # Stop member effects first: a light stopping an effect may keep its
             # last frame, so the other attributes of the call are applied after.
             await self._async_stop_member_effects()
             if self._effect != EFFECT_COLORLOOP:  # stopped by the group command
                 self._effect = EFFECT_OFF
+        kwargs["effect"] = effect
 
         # "off with transition" and "off brightness" will get overridden when
         # turning on the group, but they are needed for setting the assumed
         # member state correctly, so save them here
         off_brightness = self._off_brightness if self._off_with_transition else None
         await super().async_turn_on(**kwargs)
-        if member_effect is not None:
-            await self._async_start_member_effect(member_effect)
-            self._effect = member_effect
-            self.maybe_emit_state_changed_event()
         if self._zha_config_group_members_assume_state:
             self._make_members_assume_group_state(
                 state=True, off_brightness=off_brightness, **kwargs
@@ -1489,15 +1485,19 @@ class LightGroup(BaseSharedLight, GroupEntity):
             if isinstance(entity, Light) and entity.available
         ]
 
-    async def _async_start_member_effect(self, effect: str) -> None:
-        """Start an effect without a group command on each member that lists it."""
+    async def _async_turn_on_members(self, effect: str, **kwargs: Any) -> None:
+        """Turn on each member, with the effect on the members that list it."""
         await asyncio.gather(
             *(
-                member.async_turn_on(effect=effect)
-                for member in self._available_member_lights()
+                member.async_turn_on(**kwargs, effect=effect)
                 if member.effect_list and effect in member.effect_list
+                else member.async_turn_on(**kwargs)
+                for member in self._available_member_lights()
             )
         )
+        self._state = True
+        self._effect = effect
+        self.maybe_emit_state_changed_event()
 
     async def _async_stop_member_effects(self) -> None:
         """Stop the member effects that the group cannot stop with a group command."""
