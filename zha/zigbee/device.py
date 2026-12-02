@@ -1545,12 +1545,13 @@ class ZigbeeDevice(BaseDevice[ZigpyDevice]):
                 # A recent message: the device checked in. The deadline is fixed on
                 # the event loop's clock, so a later wall-clock correction can't
                 # move it: wait at most one window (a `last_seen` ahead of the
-                # clock), and `_check_available` re-reads the clock when it fires
+                # clock), and `_check_available` re-reads the clock when it fires.
+                # That cap is a check-in interval or more, so a zero window can't spin
                 self._checkins_missed_count = 0
                 self._availability_timeout.reschedule(
                     min(
                         self.consider_unavailable_time - age,
-                        self.consider_unavailable_time,
+                        max(self.consider_unavailable_time, _CHECKIN_INTERVAL[0]),
                     )
                 )
                 return

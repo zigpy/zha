@@ -504,17 +504,49 @@ async def test_check_available_last_seen_ahead_of_clock(
         # The host's clock is a day behind, so the last message is a day in the future
         zigpy_dev.last_seen = now() - skew
 
-        # The timer armed at the join fires and reschedules from that last_seen
+        # That message sets the deadline one window out, not a day and a window:
+        # when it comes, the device isn't due yet, so it waits another window
         await _send_time_changed(zha_gateway, window + 1)
         assert basic_cluster.read_attributes.await_count == 0
 
-        # The clock syncs and the device stays silent: it is checked one window later
+        # The clock syncs and the device stays silent: the check that comes next
+        # finds it due and pings it
         skew = 0.0
         await _send_time_changed(zha_gateway, window - 10)
         assert basic_cluster.read_attributes.await_count == 0
         await _send_time_changed(zha_gateway, 20)
         assert basic_cluster.read_attributes.await_count == 1
         assert zha_device.available is True
+
+
+async def test_check_available_last_seen_ahead_of_clock_no_window(
+    zha_gateway: Gateway,
+) -> None:
+    """Test a zero window with a last_seen ahead of the clock doesn't spin."""
+    zigpy_dev = zigpy_device_mains(zha_gateway, with_basic_cluster=True)
+    zha_device = await join_zigpy_device(zha_gateway, zigpy_dev)
+    zha_gateway.global_updater.stop()
+    zha_device.consider_unavailable_time = 0
+
+    check_available = zha_device._check_available
+    calls = 0
+
+    async def counting_check_available() -> None:
+        nonlocal calls
+        calls += 1
+        if calls > 100:
+            # Spinning: stop it so the test fails instead of hanging
+            zha_device.stop_availability_check()
+            return
+        await check_available()
+
+    with patch.object(zha_device, "_check_available", counting_check_available):
+        # The last message is a day ahead of the clock
+        zigpy_dev.last_seen = time.time() + 86400
+        await _send_time_changed(zha_gateway, 100)
+
+    # One check per check-in interval, not one per event loop iteration
+    assert 0 < calls <= 5
 
 
 async def test_check_available_waits_for_startup_polling(
