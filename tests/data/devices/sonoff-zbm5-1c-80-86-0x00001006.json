@@ -402,15 +402,13 @@
         "is_on": 1
       },
       {
-        "fallback_name": "Detach relay 1",
+        "fallback_name": "Detach relay",
         "unique_id": "ab:cd:ef:12:b9:29:da:a4-1-relay_1_detached",
         "migrate_unique_ids": [],
         "platform": "switch",
         "class_name": "ConfigurableAttributeSwitch",
-        "translation_key": "detach_relay_id",
-        "translation_placeholders": {
-          "id": "1"
-        },
+        "translation_key": "detach_relay",
+        "translation_placeholders": null,
         "device_class": null,
         "state_class": null,
         "entity_category": "config",
