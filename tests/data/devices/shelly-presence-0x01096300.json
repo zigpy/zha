@@ -429,12 +429,12 @@
       "in_clusters": [
         {
           "cluster_id": "0xfc01",
-          "endpoint_attribute": "manufacturer_specific",
+          "endpoint_attribute": "shelly_rpc",
           "attributes": []
         },
         {
           "cluster_id": "0xfc02",
-          "endpoint_attribute": "manufacturer_specific",
+          "endpoint_attribute": "shelly_wifi_setup",
           "attributes": []
         }
       ],

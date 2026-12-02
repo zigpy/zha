@@ -7,8 +7,8 @@
   "friendly_manufacturer": "_TZ3210_pagajpog",
   "friendly_model": "TS110E",
   "name": "_TZ3210_pagajpog TS110E",
-  "quirk_applied": false,
-  "quirk_class": "zigpy.device.ZigbeeDevice",
+  "quirk_applied": true,
+  "quirk_class": "zhaquirks.tuya.ts110e:DimmerSwitchWithNeutral2Gang",
   "exposes_features": [],
   "manufacturer_code": 4417,
   "power_source": "Mains",
@@ -141,13 +141,8 @@
           ]
         },
         {
-          "cluster_id": "0x1000",
-          "endpoint_attribute": "lightlink",
-          "attributes": []
-        },
-        {
           "cluster_id": "0xe001",
-          "endpoint_attribute": null,
+          "endpoint_attribute": "tuya_external_switch_type",
           "attributes": []
         }
       ],
@@ -256,7 +251,7 @@
         },
         {
           "cluster_id": "0xe001",
-          "endpoint_attribute": null,
+          "endpoint_attribute": "tuya_external_switch_type",
           "attributes": []
         }
       ],

@@ -803,15 +803,13 @@
     ],
     "event": [
       {
-        "fallback_name": "Button 1",
+        "fallback_name": "Button",
         "unique_id": "ab:cd:ef:12:3a:b1:1a:5d-1-button_1",
         "migrate_unique_ids": [],
         "platform": "event",
         "class_name": "ZhaEventButton",
-        "translation_key": "button_numbered",
-        "translation_placeholders": {
-          "number": "1"
-        },
+        "translation_key": "button",
+        "translation_placeholders": null,
         "device_class": "button",
         "state_class": null,
         "entity_category": null,
@@ -822,22 +820,20 @@
         "device_ieee": "ab:cd:ef:12:3a:b1:1a:5d",
         "endpoint_id": 1,
         "available": true,
-        "child_device_id": null,
+        "child_device_id": "1",
         "group_id": null,
         "event_types": [
           "single_press"
         ]
       },
       {
-        "fallback_name": "Button 2",
+        "fallback_name": "Button",
         "unique_id": "ab:cd:ef:12:3a:b1:1a:5d-2-button_2",
         "migrate_unique_ids": [],
         "platform": "event",
         "class_name": "ZhaEventButton",
-        "translation_key": "button_numbered",
-        "translation_placeholders": {
-          "number": "2"
-        },
+        "translation_key": "button",
+        "translation_placeholders": null,
         "device_class": "button",
         "state_class": null,
         "entity_category": null,
@@ -848,7 +844,7 @@
         "device_ieee": "ab:cd:ef:12:3a:b1:1a:5d",
         "endpoint_id": 2,
         "available": true,
-        "child_device_id": null,
+        "child_device_id": "2",
         "group_id": null,
         "event_types": [
           "single_press"

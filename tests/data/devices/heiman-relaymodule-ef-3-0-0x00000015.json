@@ -366,12 +366,12 @@
         ]
       },
       {
-        "fallback_name": "Switch action L1",
+        "fallback_name": "Switch actions",
         "unique_id": "ab:cd:ef:12:d4:57:23:d2-1-switch_actions",
         "migrate_unique_ids": [],
         "platform": "select",
         "class_name": "ZCLEnumSelectEntity",
-        "translation_key": "switch_action_l1",
+        "translation_key": "switch_actions",
         "translation_placeholders": null,
         "device_class": null,
         "state_class": null,
@@ -394,12 +394,12 @@
         ]
       },
       {
-        "fallback_name": "Switch type L1",
+        "fallback_name": "Switch type",
         "unique_id": "ab:cd:ef:12:d4:57:23:d2-1-switch_type",
         "migrate_unique_ids": [],
         "platform": "select",
         "class_name": "ZCLEnumSelectEntity",
-        "translation_key": "switch_type_l1",
+        "translation_key": "switch_type",
         "translation_placeholders": null,
         "device_class": null,
         "state_class": null,
@@ -450,12 +450,12 @@
         ]
       },
       {
-        "fallback_name": "Switch action L2",
+        "fallback_name": "Switch actions",
         "unique_id": "ab:cd:ef:12:d4:57:23:d2-2-switch_actions",
         "migrate_unique_ids": [],
         "platform": "select",
         "class_name": "ZCLEnumSelectEntity",
-        "translation_key": "switch_action_l2",
+        "translation_key": "switch_actions",
         "translation_placeholders": null,
         "device_class": null,
         "state_class": null,
@@ -478,12 +478,12 @@
         ]
       },
       {
-        "fallback_name": "Switch type L2",
+        "fallback_name": "Switch type",
         "unique_id": "ab:cd:ef:12:d4:57:23:d2-2-switch_type",
         "migrate_unique_ids": [],
         "platform": "select",
         "class_name": "ZCLEnumSelectEntity",
-        "translation_key": "switch_type_l2",
+        "translation_key": "switch_type",
         "translation_placeholders": null,
         "device_class": null,
         "state_class": null,
