@@ -558,6 +558,18 @@ async def async_test_powerconfiguration2(
     )
     assert_state(entity, 49, "%")
 
+    # 0xFF is the non-value of the uint8 battery voltage: unknown, not 25.5 V
+    await send_attributes_report(
+        zha_gateway, cluster, {PowerConfiguration.AttributeDefs.battery_voltage: 255}
+    )
+    assert entity.state.battery_voltage is None
+    assert entity.state.extra_state_attributes["battery_voltage"] is None
+
+    await send_attributes_report(
+        zha_gateway, cluster, {PowerConfiguration.AttributeDefs.battery_voltage: 30}
+    )
+    assert entity.state.battery_voltage == 3.0
+
 
 async def async_test_device_temperature(
     zha_gateway: Gateway, cluster: Cluster, entity: PlatformEntity
