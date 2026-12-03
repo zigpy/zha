@@ -36,7 +36,6 @@ from zha.application.const import (
     CONF_DEFAULT_CONSIDER_UNAVAILABLE_BATTERY,
     CONF_DEFAULT_CONSIDER_UNAVAILABLE_MAINS,
 )
-from zha.async_ import gather_with_limited_concurrency
 from zha.decorators import periodic
 from zha.exceptions import ZHAException
 
@@ -505,57 +504,3 @@ class GlobalUpdater:
         else:
             _LOGGER.debug("Global updater interval skipped")
         _LOGGER.debug("Global updater interval finished")
-
-
-class DeviceAvailabilityChecker:
-    """Device availability checker for ZHA."""
-
-    _REFRESH_INTERVAL = (30, 45)
-    __polling_interval: int
-
-    def __init__(self, gateway: Gateway):
-        """Initialize the DeviceAvailabilityChecker."""
-        self._gateway: Gateway = gateway
-        self._device_availability_task_handle: asyncio.Task | None = None
-
-    def start(self) -> None:
-        """Start the device availability checker."""
-        self._device_availability_task_handle = (
-            self._gateway.async_create_background_task(
-                self.check_device_availability(),
-                name=f"device-availability-checker_{self.__class__.__name__}",
-                eager_start=True,
-                untracked=True,
-            )
-        )
-        _LOGGER.debug(
-            "started device availability checker with an interval of %s seconds",
-            getattr(self, "__polling_interval"),
-        )
-
-    def stop(self) -> None:
-        """Stop the device availability checker."""
-        _LOGGER.debug("stopping device availability checker")
-        if self._device_availability_task_handle:
-            self._device_availability_task_handle.cancel()
-            self._device_availability_task_handle = None
-        _LOGGER.debug("device availability checker stopped")
-
-    @periodic(_REFRESH_INTERVAL)
-    async def check_device_availability(self):
-        """Check device availability."""
-        _LOGGER.debug("Device availability checker interval starting")
-        if self._gateway.config.allow_polling:
-            _LOGGER.debug("Checking device availability")
-            # 20 because most devices will not make remote calls
-            await gather_with_limited_concurrency(
-                20,
-                *(
-                    dev._check_available()
-                    for dev in self._gateway.devices.values()
-                    if not dev.is_coordinator
-                ),
-            )
-            _LOGGER.debug("Device availability checker interval finished")
-        else:
-            _LOGGER.debug("Device availability checker interval skipped")
