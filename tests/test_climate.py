@@ -44,6 +44,7 @@ from zha.application.platforms import PlatformEntity
 from zha.application.platforms.climate import (
     HVAC_MODE_2_SYSTEM,
     SEQ_OF_OPERATION,
+    SonoffTRVZBThermostat,
     Thermostat as ThermostatEntity,
     ZehnderThermostat,
 )
@@ -191,6 +192,7 @@ MANUF_ZEHNDER = "ZEHNDER GROUP VAUX ANDIGNY      "
 MANUF_MOES = "_TZE200_ckud7u2l"
 MANUF_BECA = "_TZE200_b6wax7g0"
 MANUF_ZONNSMART = "_TZE200_hue3yfsn"
+MANUF_SONOFF = "SONOFF"
 
 ZCL_ATTR_PLUG = {
     "abs_min_heat_setpoint_limit": 800,
@@ -225,12 +227,13 @@ async def device_climate_mock(
     plug: dict[str, Any] | None = None,
     manuf: str | None = None,
     quirk: type[CustomDevice] | None = None,
+    model: str = "FakeModel",
 ) -> Device:
     """Test regular thermostat device."""
 
     plugged_attrs = ZCL_ATTR_PLUG if plug is None else {**ZCL_ATTR_PLUG, **plug}
     zigpy_device = create_mock_zigpy_device(
-        zha_gateway, endpoints, manufacturer=manuf, quirk=quirk
+        zha_gateway, endpoints, manufacturer=manuf, model=model, quirk=quirk
     )
     zigpy_device.node_desc.mac_capability_flags |= 0b_0000_0100
     zigpy_device.endpoints[1].thermostat.PLUGGED_ATTR_READS = plugged_attrs
@@ -687,6 +690,84 @@ async def test_set_hvac_mode_zehnder(
     assert thrm_cluster.write_attributes.call_args[0][0] == {
         "system_mode": Thermostat.SystemMode.Off
     }
+
+
+async def device_climate_sonoff_trvzb(zha_gateway: Gateway) -> Device:
+    """Sonoff TRVZB thermostatic radiator valve."""
+    return await device_climate_mock(
+        zha_gateway,
+        CLIMATE,
+        {"ctrl_sequence_of_oper": Thermostat.ControlSequenceOfOperation.Heating_Only},
+        manuf=MANUF_SONOFF,
+        model="TRVZB",
+    )
+
+
+@pytest.mark.parametrize(
+    "sys_mode, hvac_mode, target_temp",
+    (
+        (Thermostat.SystemMode.Auto, "auto", 22),
+        (Thermostat.SystemMode.Heat, "heat", 22),
+        (Thermostat.SystemMode.Off, "off", None),
+    ),
+)
+async def test_hvac_mode_sonoff_trvzb(
+    zha_gateway: Gateway,
+    sys_mode,
+    hvac_mode,
+    target_temp,
+):
+    """Test that the Sonoff TRVZB reports its schedule mode as auto."""
+    device_climate = await device_climate_sonoff_trvzb(zha_gateway)
+    thrm_cluster = device_climate.device.endpoints[1].thermostat
+    entity: SonoffTRVZBThermostat = get_entity(
+        device_climate, platform=Platform.CLIMATE, entity_type=SonoffTRVZBThermostat
+    )
+
+    assert entity.state.hvac_modes == ["off", "auto", "heat"]
+
+    await send_attributes_report(
+        zha_gateway, thrm_cluster, {Thermostat.AttributeDefs.system_mode: sys_mode}
+    )
+    assert entity.state.hvac_mode == hvac_mode
+    assert entity.state.sys_mode == f"[{sys_mode}]/{hvac_mode}"
+    assert entity.state.target_temperature == target_temp
+
+
+@pytest.mark.parametrize(
+    "hvac_mode, sys_mode",
+    (
+        ("auto", Thermostat.SystemMode.Auto),
+        ("heat", Thermostat.SystemMode.Heat),
+        ("heat_cool", None),
+    ),
+)
+async def test_set_hvac_mode_sonoff_trvzb(
+    zha_gateway: Gateway,
+    hvac_mode,
+    sys_mode,
+):
+    """Test setting the hvac mode of the Sonoff TRVZB."""
+    device_climate = await device_climate_sonoff_trvzb(zha_gateway)
+    thrm_cluster = device_climate.device.endpoints[1].thermostat
+    entity: SonoffTRVZBThermostat = get_entity(
+        device_climate, platform=Platform.CLIMATE, entity_type=SonoffTRVZBThermostat
+    )
+
+    assert entity.state.hvac_mode == "off"
+
+    await entity.async_set_hvac_mode(hvac_mode)
+    await zha_gateway.async_block_till_done()
+
+    if sys_mode is not None:
+        assert entity.state.hvac_mode == hvac_mode
+        assert thrm_cluster.write_attributes.call_count == 1
+        assert thrm_cluster.write_attributes.call_args[0][0] == {
+            "system_mode": sys_mode
+        }
+    else:
+        assert thrm_cluster.write_attributes.call_count == 0
+        assert entity.state.hvac_mode == "off"
 
 
 async def test_climate_hvac_action_pi_demand(

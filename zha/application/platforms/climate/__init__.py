@@ -1159,6 +1159,53 @@ class ZehnderThermostat(Thermostat):
 
 
 @register_entity(ThermostatCluster.cluster_id)
+class SonoffTRVZBThermostat(Thermostat):
+    """Sonoff TRVZB, whose Auto mode follows the schedule stored in the valve."""
+
+    _cluster_match = ClusterMatch(
+        server_clusters=frozenset({ThermostatCluster.cluster_id}),
+        manufacturers=frozenset({"SONOFF"}),
+        models=frozenset({"TRVZB"}),
+        feature_priority=(PlatformFeatureGroup.THERMOSTAT_FAN, 2),
+    )
+
+    hvac_modes = [HVACMode.OFF, HVACMode.AUTO, HVACMode.HEAT]
+
+    @property
+    def hvac_mode(self) -> HVACMode | None:
+        """Return HVAC operation mode."""
+        if self._system_mode == SystemMode.Auto:
+            return HVACMode.AUTO
+        return super().hvac_mode
+
+    @property
+    def system_mode_string(self) -> str | None:
+        """Return a formatted system mode string."""
+        if self.hvac_mode is None:
+            return None
+        return f"[{self._system_mode}]/{self.hvac_mode}"
+
+    @property
+    def target_temperature(self):
+        """Return the heating setpoint, which the schedule drives in Auto mode."""
+        if self.hvac_mode == HVACMode.AUTO and self._occupied_heating_setpoint:
+            return round(self._occupied_heating_setpoint / ZCL_TEMP, 1)
+        return super().target_temperature
+
+    async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
+        """Set new target operation mode."""
+        if hvac_mode != HVACMode.AUTO:
+            await super().async_set_hvac_mode(hvac_mode)
+            return
+
+        await write_attributes_safe(
+            self._cluster,
+            {ThermostatCluster.AttributeDefs.system_mode.name: SystemMode.Auto},
+        )
+        self.maybe_emit_state_changed_event()
+
+
+@register_entity(ThermostatCluster.cluster_id)
 class CentralitePearl(Thermostat):
     """Centralite Pearl Thermostat implementation."""
 
