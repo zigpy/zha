@@ -798,6 +798,10 @@ class Battery(Sensor):
         battery_voltage = (
             round(battery_voltage_raw / 10, 2)
             if battery_voltage_raw is not None
+            and not self._is_non_value(
+                battery_voltage_raw,
+                attr_def=self._cluster.find_attribute("battery_voltage"),
+            )
             else None
         )
         return BatterySensorState(
