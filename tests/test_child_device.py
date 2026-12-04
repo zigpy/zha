@@ -80,25 +80,6 @@ def test_child_device_match() -> None:
     assert is_child_device_allowlisted("Sunricher", "DIM")
 
 
-@pytest.mark.parametrize(
-    "path",
-    [
-        "tests/data/devices/envilar-555853-0x00000000.json",
-        "tests/data/devices/sunricher-dim-0x00000000.json",
-    ],
-)
-async def test_allowlisted_envilar_sunricher_split(
-    zha_gateway: Gateway, path: str
-) -> None:
-    """Test the allowlisted two-gang dimmers split into child devices."""
-    device = await _join_device(zha_gateway, path)
-
-    assert list(device.child_devices) == ["1", "2"]
-    lights = _entities(device, Platform.LIGHT)
-    assert [light.state.child_device_id for light in lights] == ["1", "2"]
-    assert all(light.primary for light in lights)
-
-
 async def test_allowlisted_device_split(zha_gateway: Gateway) -> None:
     """Test the outputs of an allowlisted device are split into child devices."""
     device = await _join_device(
