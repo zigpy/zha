@@ -13,6 +13,8 @@
   "lqi": 255,
   "rssi": -50,
   "endpoints": {},
+  "neighbors": [],
+  "routes": [],
   "original_signature": {
     "manufacturer": "ENVILAR",
     "model": "555853",
