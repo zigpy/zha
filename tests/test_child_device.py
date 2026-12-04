@@ -4,21 +4,12 @@ from unittest.mock import patch
 
 import pytest
 from zhaquirks.builder import QuirkBuilder
-from zigpy.profiles import zha
 from zigpy.typing import UNDEFINED
-from zigpy.zcl.clusters.general import Basic, LevelControl, OnOff
+from zigpy.zcl.clusters.general import Basic, OnOff
 from zigpy.zcl.clusters.homeautomation import ElectricalMeasurement
 from zigpy.zcl.clusters.smartenergy import Metering
 
-from tests.common import (
-    SIG_EP_INPUT,
-    SIG_EP_OUTPUT,
-    SIG_EP_PROFILE,
-    SIG_EP_TYPE,
-    create_mock_zigpy_device,
-    join_zigpy_device,
-    zigpy_device_from_json,
-)
+from tests.common import join_zigpy_device, zigpy_device_from_json
 from zha.application import Platform
 from zha.application.gateway import Gateway
 from zha.application.platforms import PlatformEntity, ZclPlatformEntity
@@ -65,22 +56,6 @@ def _child_device_ids(device: Device) -> dict[str, str | None]:
     }
 
 
-TWO_GANG_DIMMER = {
-    1: {
-        SIG_EP_PROFILE: zha.PROFILE_ID,
-        SIG_EP_TYPE: zha.DeviceType.DIMMABLE_LIGHT,
-        SIG_EP_INPUT: [Basic.cluster_id, LevelControl.cluster_id, OnOff.cluster_id],
-        SIG_EP_OUTPUT: [],
-    },
-    2: {
-        SIG_EP_PROFILE: zha.PROFILE_ID,
-        SIG_EP_TYPE: zha.DeviceType.DIMMABLE_LIGHT,
-        SIG_EP_INPUT: [Basic.cluster_id, LevelControl.cluster_id, OnOff.cluster_id],
-        SIG_EP_OUTPUT: [],
-    },
-}
-
-
 def test_child_device_requires_id() -> None:
     """Test a child device needs an id."""
     with pytest.raises(ValueError, match="non-empty id"):
@@ -106,17 +81,17 @@ def test_child_device_match() -> None:
 
 
 @pytest.mark.parametrize(
-    ("manufacturer", "model"),
-    [("ENVILAR", "555853"), ("Sunricher", "DIM")],
+    "path",
+    [
+        "tests/data/devices/envilar-555853-0x00000000.json",
+        "tests/data/devices/sunricher-dim-0x00000000.json",
+    ],
 )
 async def test_allowlisted_envilar_sunricher_split(
-    zha_gateway: Gateway, manufacturer: str, model: str
+    zha_gateway: Gateway, path: str
 ) -> None:
     """Test the allowlisted two-gang dimmers split into child devices."""
-    zigpy_device = create_mock_zigpy_device(
-        zha_gateway, TWO_GANG_DIMMER, manufacturer=manufacturer, model=model
-    )
-    device = await join_zigpy_device(zha_gateway, zigpy_device)
+    device = await _join_device(zha_gateway, path)
 
     assert list(device.child_devices) == ["1", "2"]
     lights = _entities(device, Platform.LIGHT)
