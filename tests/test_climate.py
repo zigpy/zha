@@ -733,6 +733,12 @@ async def test_hvac_mode_sonoff_trvzb(
     assert entity.state.sys_mode == f"[{sys_mode}]/{hvac_mode}"
     assert entity.state.target_temperature == target_temp
 
+    await send_attributes_report(
+        zha_gateway, thrm_cluster, {Thermostat.AttributeDefs.system_mode: 0xFF}
+    )
+    assert entity.state.hvac_mode is None
+    assert entity.state.sys_mode is None
+
 
 @pytest.mark.parametrize(
     "hvac_mode, sys_mode",
@@ -768,6 +774,55 @@ async def test_set_hvac_mode_sonoff_trvzb(
     else:
         assert thrm_cluster.write_attributes.call_count == 0
         assert entity.state.hvac_mode == "off"
+
+
+async def test_set_temperature_sonoff_trvzb_auto_leaves_schedule(
+    zha_gateway: Gateway,
+):
+    """Test that a setpoint in auto is written, and the valve then reports heat.
+
+    On a TRVZB (firmware 0x00001404), a write of `occupied_heating_setpoint` in
+    Auto mode makes the valve leave its schedule and report `SystemMode.Heat`.
+    """
+    device_climate = await device_climate_sonoff_trvzb(zha_gateway)
+    thrm_cluster = device_climate.device.endpoints[1].thermostat
+    entity: SonoffTRVZBThermostat = get_entity(
+        device_climate, platform=Platform.CLIMATE, entity_type=SonoffTRVZBThermostat
+    )
+
+    assert entity.state.hvac_mode == "off"
+
+    await entity.async_set_temperature(temperature=21.5, hvac_mode="auto")
+    await zha_gateway.async_block_till_done()
+
+    assert entity.state.hvac_mode == "auto"
+    assert thrm_cluster.write_attributes.await_count == 2
+    assert thrm_cluster.write_attributes.call_args_list[0][0][0] == {
+        "system_mode": Thermostat.SystemMode.Auto
+    }
+    assert thrm_cluster.write_attributes.call_args_list[1][0][0] == {
+        "occupied_heating_setpoint": 2150
+    }
+    assert entity.state.target_temperature == 21.5
+
+    # The valve itself switches to Heat after the setpoint write
+    await send_attributes_report(
+        zha_gateway,
+        thrm_cluster,
+        {Thermostat.AttributeDefs.system_mode: Thermostat.SystemMode.Heat},
+    )
+    assert entity.state.hvac_mode == "heat"
+    assert entity.state.target_temperature == 21.5
+
+    # Outside of auto, the base class handles the setpoint
+    thrm_cluster.write_attributes.reset_mock()
+    await entity.async_set_temperature(temperature=20)
+    await zha_gateway.async_block_till_done()
+
+    assert thrm_cluster.write_attributes.await_count == 1
+    assert thrm_cluster.write_attributes.call_args[0][0] == {
+        "occupied_heating_setpoint": 2000
+    }
 
 
 async def test_climate_hvac_action_pi_demand(

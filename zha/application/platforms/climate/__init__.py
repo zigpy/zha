@@ -1188,9 +1188,38 @@ class SonoffTRVZBThermostat(Thermostat):
     @property
     def target_temperature(self):
         """Return the heating setpoint, which the schedule drives in Auto mode."""
-        if self.hvac_mode == HVACMode.AUTO and self._occupied_heating_setpoint:
+        if (
+            self.hvac_mode == HVACMode.AUTO
+            and self._occupied_heating_setpoint is not None
+        ):
             return round(self._occupied_heating_setpoint / ZCL_TEMP, 1)
         return super().target_temperature
+
+    async def async_set_temperature(
+        self,
+        target_temp_low: float | None = None,
+        target_temp_high: float | None = None,
+        temperature: float | None = None,
+        hvac_mode: HVACMode | None = None,
+    ) -> None:
+        """Set the heating setpoint, also in Auto mode.
+
+        In Auto mode, the valve leaves its schedule and holds the new setpoint in
+        Heat mode, as when the knob is turned.
+        """
+        if hvac_mode is not None:
+            await self.async_set_hvac_mode(hvac_mode)
+
+        if self.hvac_mode == HVACMode.AUTO and temperature is not None:
+            await self._async_set_heating_setpoint(
+                temperature=int(temperature * ZCL_TEMP), is_away=False
+            )
+            self.maybe_emit_state_changed_event()
+            return
+
+        await super().async_set_temperature(
+            target_temp_low, target_temp_high, temperature
+        )
 
     async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
         """Set new target operation mode."""
