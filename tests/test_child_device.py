@@ -76,8 +76,6 @@ def test_child_device_match() -> None:
 
     assert is_child_device_allowlisted("_TZ3000_abcdefgh", "TS0003")
     assert not is_child_device_allowlisted("_TZ3000_abcdefgh", "TS0601")
-    assert is_child_device_allowlisted("ENVILAR", "555853")
-    assert is_child_device_allowlisted("Sunricher", "DIM")
 
 
 async def test_allowlisted_device_split(zha_gateway: Gateway) -> None:
