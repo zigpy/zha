@@ -144,6 +144,9 @@ CHILD_DEVICE_ALLOWLIST: Final[tuple[ChildDeviceMatch, ...]] = (
         models=frozenset({"Eco-Dim.05 Zigbee", "EcoDim-Zigbee 3.0"}),
     ),
     ChildDeviceMatch(
+        manufacturers=frozenset({"ENVILAR"}), models=frozenset({"555853"})
+    ),
+    ChildDeviceMatch(
         manufacturers=frozenset({"eWeLink"}), models=frozenset({"ZB-SW02"})
     ),
     ChildDeviceMatch(
@@ -177,7 +180,8 @@ CHILD_DEVICE_ALLOWLIST: Final[tuple[ChildDeviceMatch, ...]] = (
         ),
     ),
     ChildDeviceMatch(
-        manufacturers=frozenset({"Sunricher"}), models=frozenset({"ON/OFF(2CH)"})
+        manufacturers=frozenset({"Sunricher"}),
+        models=frozenset({"ON/OFF(2CH)", "DIM"}),
     ),
     ChildDeviceMatch(
         manufacturers=frozenset({"Yandex"}), models=frozenset({"YNDX-00532"})
