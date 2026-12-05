@@ -121,10 +121,15 @@ class QuirkSource:
     @classmethod
     def from_class(cls, target: type) -> QuirkSource:
         """Derive provenance from a hand-written quirk class."""
+        # Python 3.13+ stores the definition line on the class. Prefer that
+        # to parsing the complete source file for every registered quirk.
+        line = target.__dict__.get("__firstlineno__")
+        if line is None:
+            line = inspect.getsourcelines(target)[1]
         return cls(
             module=target.__module__,
             file=inspect.getsourcefile(target),
-            line=inspect.getsourcelines(target)[1],
+            line=line,
             label=target.__qualname__,
         )
 
