@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 import inspect
 import logging
 from pathlib import Path
+import sys
 from typing import TYPE_CHECKING, NamedTuple, overload
 
 from zigpy.application import ControllerApplication
@@ -121,10 +122,16 @@ class QuirkSource:
     @classmethod
     def from_class(cls, target: type) -> QuirkSource:
         """Derive provenance from a hand-written quirk class."""
+        # Python 3.13+ records the class definition line directly.
+        # Avoid parsing the source file for every quirk on those versions.
+        if sys.version_info >= (3, 13):
+            line = target.__firstlineno__
+        else:
+            line = inspect.getsourcelines(target)[1]
         return cls(
             module=target.__module__,
             file=inspect.getsourcefile(target),
-            line=inspect.getsourcelines(target)[1],
+            line=line,
             label=target.__qualname__,
         )
 
