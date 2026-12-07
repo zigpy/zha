@@ -842,7 +842,7 @@
         "migrate_unique_ids": [],
         "platform": "number",
         "class_name": "AnalogOutputNumber",
-        "translation_key": null,
+        "translation_key": "number",
         "translation_placeholders": null,
         "device_class": null,
         "state_class": null,

@@ -37,7 +37,7 @@ from zha.application.platforms.const import (
     SINOPE_MANUFACTURER_CLUSTER,
     TUYA_MANUFACTURER_CLUSTER,
 )
-from zha.application.platforms.helpers import validate_device_class
+from zha.application.platforms.helpers import description_name, validate_device_class
 from zha.application.platforms.legacy_quirks import AQARA_OPPLE_CLUSTER
 from zha.application.platforms.number.bacnet import BACNET_UNITS_TO_HA_UNITS
 from zha.application.platforms.number.const import ICONS, NumberDeviceClass, NumberMode
@@ -219,9 +219,24 @@ class AnalogOutputNumber(BaseNumber, ZclPlatformEntity):
         else:
             self._attr_icon = None
 
-        self._attr_fallback_name = self._cluster.get(
-            AnalogOutput.AttributeDefs.description.name
+        self._attr_fallback_name = description_name(
+            self._cluster.get(AnalogOutput.AttributeDefs.description.name)
         )
+
+    @property
+    def translation_key(self) -> str | None:
+        """Return the translation key.
+
+        Without a ZCL description or a device class, the entity is named after the
+        platform. With either, there is no translation key, as a translation takes
+        precedence over both the description used as fallback name and the device
+        class name. A key set by a quirk is kept.
+        """
+        if self._attr_translation_key is not None:
+            return self._attr_translation_key
+        if self.fallback_name is None and self.device_class is None:
+            return "number"
+        return None
 
     def on_add(self) -> None:
         """Run when entity is added."""
