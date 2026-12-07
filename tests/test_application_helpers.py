@@ -179,6 +179,45 @@ def test_convert_zcl_value(text: Any, field_type: Any, result: Any) -> None:
     assert convert_zcl_value(text, field_type) == result
 
 
+@pytest.mark.parametrize(
+    "field_type",
+    [t.LVBytes, t.LVBytesSize2, t.LongOctetString, t.LimitedLVBytes(16), t.Bytes],
+)
+def test_convert_zcl_value_octet_string(field_type: Any) -> None:
+    """Test converting octet strings from text, and rejecting an int."""
+    for value in (
+        "0102ff",
+        "b'\\x01\\x02\\xff'",
+        b"\x01\x02\xff",
+        bytearray(b"\x01\x02\xff"),
+        [0x01, 0x02, 0xFF],
+    ):
+        converted = convert_zcl_value(value, field_type)
+        assert type(converted) is field_type
+        assert converted == b"\x01\x02\xff"
+
+    # An int (or a bool) would otherwise become that many zero bytes
+    for value in (3, True):
+        with pytest.raises(TypeError):
+            convert_zcl_value(value, field_type)
+
+
+def test_convert_zcl_value_octet_string_own_constructor() -> None:
+    """Test that an octet string type with its own constructor parses the text."""
+
+    class Name(t.LVBytes):
+        """An octet string created from text."""
+
+        def __new__(cls, value: str | bytes) -> "Name":
+            if isinstance(value, str):
+                value = value.encode()
+            return super().__new__(cls, value)
+
+    converted = convert_zcl_value("0102", Name)
+    assert type(converted) is Name
+    assert converted == b"0102"
+
+
 def test_convert_to_zcl_values() -> None:
     """Test converting ZCL values."""
 
