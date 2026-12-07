@@ -223,6 +223,20 @@ class AnalogOutputNumber(BaseNumber, ZclPlatformEntity):
             AnalogOutput.AttributeDefs.description.name
         )
 
+    @property
+    def translation_key(self) -> str | None:
+        """Return the translation key.
+
+        Without a ZCL description, the entity is named after the platform. With one,
+        there is no translation key, as an existing translation takes precedence over
+        the description used as fallback name. A key set by a quirk is kept.
+        """
+        if self._attr_translation_key is not None:
+            return self._attr_translation_key
+        if self.fallback_name is None:
+            return "number"
+        return None
+
     def on_add(self) -> None:
         """Run when entity is added."""
         super().on_add()
