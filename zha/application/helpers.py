@@ -187,11 +187,22 @@ def convert_zcl_value(value: Any, field_type: Any) -> Any:
             if isinstance(value, str)
             else field_type(value)
         )
-    elif issubclass(field_type, zigpy.types.SerializableBytes):
-        if value.startswith(("b'", 'b"')):
-            value = ast.literal_eval(value)
-        else:
-            value = bytes.fromhex(value)
+    elif issubclass(field_type, zigpy.types.SerializableBytes) or (
+        # Octet strings (`LVBytes` and its variants) use the `bytes` constructor,
+        # which can't take text without an encoding and turns an int into that many
+        # zero bytes. Types with a constructor of their own parse their input
+        issubclass(field_type, bytes) and field_type.__new__ is bytes.__new__
+    ):
+        if isinstance(value, str):
+            if value.startswith(("b'", 'b"')):
+                value = ast.literal_eval(value)
+            else:
+                value = bytes.fromhex(value)
+        elif isinstance(value, int):
+            raise TypeError(
+                f"{value!r} is not a valid {field_type.__name__}:"
+                " expected a hex string or a bytes literal"
+            )
 
         value = field_type(value)
     elif issubclass(field_type, int):
