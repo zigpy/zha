@@ -352,7 +352,7 @@
         "unit": "hPa"
       },
       {
-        "fallback_name": "",
+        "fallback_name": null,
         "unique_id": "ab:cd:ef:12:6f:2f:02:92-1-12-analog_input",
         "migrate_unique_ids": [],
         "platform": "sensor",

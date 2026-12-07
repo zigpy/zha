@@ -27,7 +27,7 @@ from tests.common import (
 from zha.application import Platform
 from zha.application.gateway import Gateway
 from zha.application.platforms import EntityCategory, PlatformEntity
-from zha.application.platforms.number.const import NumberMode
+from zha.application.platforms.number.const import NumberDeviceClass, NumberMode
 from zha.quirks import DeviceRegistry
 
 ZIGPY_ANALOG_OUTPUT_DEVICE = {
@@ -438,6 +438,51 @@ async def test_number_quirk_translation_key(
     entity: PlatformEntity = get_entity(zha_device, platform=Platform.NUMBER)
     assert entity.fallback_name == description
     assert entity.translation_key == "custom_number"
+
+
+async def test_number_quirk_device_class(zha_gateway: Gateway) -> None:
+    """Test a device class set by a quirk names the entity, not the default key."""
+    registry = DeviceRegistry()
+    zigpy_device = create_mock_zigpy_device(
+        zha_gateway,
+        ZIGPY_ANALOG_OUTPUT_DEVICE,
+        manufacturer="Analog_Manufacturer",
+        model="Analog_Model",
+    )
+    (
+        QuirkBuilder("Analog_Manufacturer", "Analog_Model")
+        .change_entity_metadata(
+            endpoint_id=1,
+            cluster_id=general.AnalogOutput.cluster_id,
+            new_device_class=NumberDeviceClass.TEMPERATURE,
+        )
+        .add_to_registry(registry)
+    )
+    zigpy_device = registry.resolve(zigpy_device)
+
+    cluster: general.AnalogOutput = zigpy_device.endpoints[1].analog_output
+    cluster.PLUGGED_ATTR_READS = {"present_value": 15.0}
+    update_attribute_cache(cluster)
+    zha_device = await join_zigpy_device(zha_gateway, zigpy_device)
+
+    entity: PlatformEntity = get_entity(zha_device, platform=Platform.NUMBER)
+    assert entity.fallback_name is None
+    assert entity.device_class == NumberDeviceClass.TEMPERATURE
+    assert entity.translation_key is None
+
+
+@pytest.mark.parametrize("description", ["", "  "])
+async def test_number_blank_description(zha_gateway: Gateway, description: str) -> None:
+    """Test a blank description counts as no description."""
+    zigpy_device = create_mock_zigpy_device(zha_gateway, ZIGPY_ANALOG_OUTPUT_DEVICE)
+    cluster: general.AnalogOutput = zigpy_device.endpoints[1].analog_output
+    cluster.PLUGGED_ATTR_READS = {"present_value": 15.0, "description": description}
+    update_attribute_cache(cluster)
+    zha_device = await join_zigpy_device(zha_gateway, zigpy_device)
+
+    entity: PlatformEntity = get_entity(zha_device, platform=Platform.NUMBER)
+    assert entity.fallback_name is None
+    assert entity.translation_key == "number"
 
 
 @pytest.mark.parametrize(

@@ -1053,6 +1053,26 @@ async def test_group_ignores_config_switches(zha_gateway: Gateway) -> None:
     assert bool(entity.state.is_on) is True
 
 
+@pytest.mark.parametrize("description", ["", "  "])
+async def test_binary_output_blank_description(
+    zha_gateway: Gateway, description: str
+) -> None:
+    """Test a blank description doesn't name a binary output switch."""
+    zigpy_device = await zigpy_device_from_json(
+        zha_gateway.application_controller,
+        "tests/data/devices/espressif-zigbeebinaryanalogdevice.json",
+    )
+    zigpy_device.endpoints[1].binary_output.update_attribute(
+        BinaryOutput.AttributeDefs.description.id, description
+    )
+    zha_device = await join_zigpy_device(zha_gateway, zigpy_device)
+    switch_entity = get_entity(zha_device, platform=Platform.SWITCH)
+
+    assert type(switch_entity) is BinaryOutputSwitch
+    assert switch_entity.state.fallback_name is None
+    assert switch_entity.state.translation_key == "switch"
+
+
 async def test_group_ignores_binary_output_switches(zha_gateway: Gateway) -> None:
     """Test that binary output switches don't get a switch group entity."""
     devices: list[Device] = []
