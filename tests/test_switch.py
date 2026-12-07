@@ -1073,6 +1073,41 @@ async def test_binary_output_blank_description(
     assert switch_entity.state.translation_key == "switch"
 
 
+@pytest.mark.parametrize(
+    ("description", "fallback_name"), [("", None), ("Relay", "Relay")]
+)
+async def test_binary_output_quirk_translation_key(
+    zha_gateway: Gateway, description: str, fallback_name: str | None
+) -> None:
+    """Test a translation key set by a quirk is kept, with or without description."""
+    zigpy_device = await zigpy_device_from_json(
+        zha_gateway.application_controller,
+        "tests/data/devices/espressif-zigbeebinaryanalogdevice.json",
+    )
+
+    registry = DeviceRegistry()
+    (
+        QuirkBuilder(zigpy_device.manufacturer, zigpy_device.model)
+        .change_entity_metadata(
+            endpoint_id=1,
+            cluster_id=BinaryOutput.cluster_id,
+            new_translation_key="custom_binary_output",
+        )
+        .add_to_registry(registry)
+    )
+    zigpy_device = registry.resolve(zigpy_device)
+
+    zigpy_device.endpoints[1].binary_output.update_attribute(
+        BinaryOutput.AttributeDefs.description.id, description
+    )
+    zha_device = await join_zigpy_device(zha_gateway, zigpy_device)
+    switch_entity = get_entity(zha_device, platform=Platform.SWITCH)
+
+    assert type(switch_entity) is BinaryOutputSwitch
+    assert switch_entity.state.fallback_name == fallback_name
+    assert switch_entity.state.translation_key == "custom_binary_output"
+
+
 async def test_group_ignores_binary_output_switches(zha_gateway: Gateway) -> None:
     """Test that binary output switches don't get a switch group entity."""
     devices: list[Device] = []
