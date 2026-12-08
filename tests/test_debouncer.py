@@ -56,12 +56,13 @@ async def test_immediate_works(zha_gateway: Gateway) -> None:
     assert debouncer._job.target == debouncer.function
     assert debouncer._job == before_job
 
-    # Test calling doesn't execute/cooldown if currently executing.
+    # Test calling while executing doesn't execute now, but marks the call pending
+    # (see test_call_while_executing_runs_after_cooldown).
     await debouncer._execute_lock.acquire()
     await debouncer.async_call()
     assert len(calls) == 2
     assert debouncer._timer_task is None
-    assert debouncer._execute_at_end_of_timer is False
+    assert debouncer._execute_at_end_of_timer is True
     debouncer._execute_lock.release()
     assert debouncer._job.target == debouncer.function
 
@@ -113,13 +114,14 @@ async def test_immediate_works_with_schedule_call(zha_gateway: Gateway) -> None:
     assert debouncer._job.target == debouncer.function
     assert debouncer._job == before_job
 
-    # Test calling doesn't execute/cooldown if currently executing.
+    # Test calling while executing doesn't execute now, but marks the call pending
+    # (see test_call_while_executing_runs_after_cooldown).
     await debouncer._execute_lock.acquire()
     debouncer.async_schedule_call()
     await zha_gateway.async_block_till_done()
     assert len(calls) == 2
     assert debouncer._timer_task is None
-    assert debouncer._execute_at_end_of_timer is False
+    assert debouncer._execute_at_end_of_timer is True
     debouncer._execute_lock.release()
     assert debouncer._job.target == debouncer.function
 
@@ -219,12 +221,13 @@ async def test_immediate_works_with_passed_callback_function_raises(
     assert debouncer._job.target == debouncer.function
     assert debouncer._job == before_job
 
-    # Test calling doesn't execute/cooldown if currently executing.
+    # Test calling while executing doesn't execute now, but marks the call pending
+    # (see test_call_while_executing_runs_after_cooldown).
     await debouncer._execute_lock.acquire()
     await debouncer.async_call()
     assert len(calls) == 2
     assert debouncer._timer_task is None
-    assert debouncer._execute_at_end_of_timer is False
+    assert debouncer._execute_at_end_of_timer is True
     debouncer._execute_lock.release()
     assert debouncer._job.target == debouncer.function
 
@@ -282,12 +285,13 @@ async def test_immediate_works_with_passed_coroutine_raises(
     assert debouncer._job.target == debouncer.function
     assert debouncer._job == before_job
 
-    # Test calling doesn't execute/cooldown if currently executing.
+    # Test calling while executing doesn't execute now, but marks the call pending
+    # (see test_call_while_executing_runs_after_cooldown).
     await debouncer._execute_lock.acquire()
     await debouncer.async_call()
     assert len(calls) == 2
     assert debouncer._timer_task is None
-    assert debouncer._execute_at_end_of_timer is False
+    assert debouncer._execute_at_end_of_timer is True
     debouncer._execute_lock.release()
     assert debouncer._job.target == debouncer.function
 
@@ -333,12 +337,13 @@ async def test_not_immediate_works(zha_gateway: Gateway) -> None:
     # Reset debouncer
     debouncer.async_cancel()
 
-    # Test calling doesn't schedule if currently executing.
+    # Test calling while executing doesn't execute now, but marks the call pending
+    # (see test_call_while_executing_runs_after_cooldown).
     await debouncer._execute_lock.acquire()
     await debouncer.async_call()
     assert len(calls) == 1
     assert debouncer._timer_task is None
-    assert debouncer._execute_at_end_of_timer is False
+    assert debouncer._execute_at_end_of_timer is True
     debouncer._execute_lock.release()
     assert debouncer._job.target == debouncer.function
 
@@ -387,13 +392,14 @@ async def test_not_immediate_works_schedule_call(zha_gateway: Gateway) -> None:
     # Reset debouncer
     debouncer.async_cancel()
 
-    # Test calling doesn't schedule if currently executing.
+    # Test calling while executing doesn't execute now, but marks the call pending
+    # (see test_call_while_executing_runs_after_cooldown).
     await debouncer._execute_lock.acquire()
     debouncer.async_schedule_call()
     await zha_gateway.async_block_till_done()
     assert len(calls) == 1
     assert debouncer._timer_task is None
-    assert debouncer._execute_at_end_of_timer is False
+    assert debouncer._execute_at_end_of_timer is True
     debouncer._execute_lock.release()
     assert debouncer._job.target == debouncer.function
 
@@ -449,13 +455,14 @@ async def test_immediate_works_with_function_swapped(zha_gateway: Gateway) -> No
     assert debouncer._job.target == debouncer.function
     assert debouncer._job != before_job
 
-    # Test calling doesn't execute/cooldown if currently executing.
+    # Test calling while executing doesn't execute now, but marks the call pending
+    # (see test_call_while_executing_runs_after_cooldown).
     await debouncer._execute_lock.acquire()
     await debouncer.async_call()
     assert len(calls) == 2
     assert calls == [1, 2]
     assert debouncer._timer_task is None
-    assert debouncer._execute_at_end_of_timer is False
+    assert debouncer._execute_at_end_of_timer is True
     debouncer._execute_lock.release()
     assert debouncer._job.target == debouncer.function
 
@@ -527,3 +534,42 @@ async def test_background(zha_gateway: Gateway) -> None:
     await asyncio.sleep(1)
     await zha_gateway.async_block_till_done(wait_background_tasks=False)
     assert len(calls) == 2
+
+
+async def test_call_while_executing_runs_after_cooldown(zha_gateway: Gateway) -> None:
+    """Test that calls requested while the function runs make it run once more."""
+    calls: list[None] = []
+    release = asyncio.Event()
+
+    async def function() -> None:
+        calls.append(None)
+        await release.wait()
+
+    debouncer = Debouncer(
+        zha_gateway,
+        _LOGGER,
+        cooldown=0.01,
+        immediate=True,
+        function=function,
+    )
+
+    first_call = asyncio.create_task(debouncer.async_call())
+    await asyncio.sleep(0.001)
+    assert len(calls) == 1
+    assert debouncer._execute_lock.locked()
+
+    # Both kinds of call while the function runs: neither runs it now
+    await debouncer.async_call()
+    debouncer.async_schedule_call()
+    assert len(calls) == 1
+    assert debouncer._execute_at_end_of_timer is True
+
+    # Once the running call and its cooldown are over, it runs once more
+    release.set()
+    await first_call
+    assert len(calls) == 1
+    await asyncio.sleep(1)
+    await zha_gateway.async_block_till_done()
+    assert len(calls) == 2
+    assert debouncer._timer_task is None
+    assert debouncer._execute_at_end_of_timer is False
