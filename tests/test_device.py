@@ -17,6 +17,7 @@ from zhaquirks.builder.metadata import (
 )
 from zigpy.exceptions import ZigbeeException
 import zigpy.profiles.zha
+import zigpy.state
 import zigpy.types
 from zigpy.typing import UNDEFINED
 from zigpy.zcl import ClusterType
@@ -72,6 +73,7 @@ from zha.quirks import DeviceMatch, DeviceRegistry, ModelInfo
 from zha.zigbee.cluster_config import initialize_cluster_configs
 from zha.zigbee.device import (
     ClusterBinding,
+    DeliveryInfo,
     Device,
     DeviceEntityAddedEvent,
     DeviceEntityRemovedEvent,
@@ -2892,3 +2894,25 @@ async def test_async_reinterview_device_active_coordinator(
 
     assert "Skipping reinterview for active coordinator" in caplog.text
     mock_reinterview.assert_not_called()
+
+
+async def test_delivery_info(zha_gateway: Gateway) -> None:
+    """Test the delivery counters zigpy keeps are part of the device info."""
+    zigpy_dev = zigpy_device_mains(zha_gateway)
+    zha_device = await join_zigpy_device(zha_gateway, zigpy_dev)
+
+    # zigpy releases without delivery counters report nothing
+    if not hasattr(zigpy_dev, "delivery_counters"):
+        assert zha_device.delivery_info is None
+        assert zha_device.extended_device_info.delivery is None
+        zigpy_dev.delivery_counters = zigpy.state.CounterGroup("delivery")
+
+    zigpy_dev.delivery_counters["delivered"].increment(5)
+    zigpy_dev.delivery_counters["delivered_after_retry"].increment(2)
+    zigpy_dev.delivery_counters["failed"].increment()
+
+    assert zha_device.extended_device_info.delivery == DeliveryInfo(
+        delivered=5,
+        delivered_after_retry=2,
+        failed=1,
+    )
