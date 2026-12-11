@@ -1606,8 +1606,8 @@ class ZigbeeDevice(BaseDevice[ZigpyDevice]):
     def delivery_info(self) -> DeliveryInfo | None:
         """Return how the requests sent to this device fared, if zigpy counts them.
 
-        A router that drops traffic shows up here before anything else: its
-        requests need retries or fail while its signal still looks fine.
+        A weak or flaky route to this device shows up here: its requests need
+        retries or fail while its signal still looks fine.
         """
         counters = getattr(self._zigpy_device, "delivery_counters", None)
         if counters is None:
