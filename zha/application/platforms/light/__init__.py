@@ -510,7 +510,9 @@ class BaseSharedLight(BaseLight):
         if brightness is not None:
             level = min(254, brightness)
         else:
-            level = self._brightness or 254
+            # A light group has no brightness while all of its members are off,
+            # so fall back to the level saved when it was turned off
+            level = self._brightness or self._off_brightness or 254
 
         t_log = {}
 
@@ -727,7 +729,10 @@ class BaseSharedLight(BaseLight):
             if brightness_supported and not self._off_with_transition:
                 # store current brightness so that the next turn_on uses it:
                 # when using "enhanced turn on"
-                self._off_brightness = self._brightness
+                # (a light group has no brightness while all of its members are
+                # off, so keep the level it saved when it was turned off)
+                if self._brightness is not None:
+                    self._off_brightness = self._brightness
                 if transition is not None:
                     # save for when calling turn_on without a brightness:
                     # current_level is set to 1 after transitioning to level 0,
