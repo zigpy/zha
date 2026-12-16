@@ -352,6 +352,17 @@ class BaseSharedLight(BaseLight):
         """Return the gateway."""
 
     @property
+    def _off_resume_level(self) -> int | None:
+        """Return the level to resume the saved off brightness at.
+
+        At least DEFAULT_MIN_BRIGHTNESS: a "with On/Off" move to the device's
+        minimum level (usually 1) sets On/Off to off, so the lights could stay off.
+        """
+        if not self._off_brightness:
+            return self._off_brightness
+        return max(self._off_brightness, DEFAULT_MIN_BRIGHTNESS)
+
+    @property
     def state(self) -> LightState:
         """Return the state of the light."""
         return dataclasses.replace(
@@ -500,19 +511,25 @@ class BaseSharedLight(BaseLight):
             and not execute_if_off_supported
         )
 
+        resume_level = self._off_resume_level
+
         if (
             brightness is None
             and (self._off_with_transition or new_color_provided_while_off)
-            and self._off_brightness is not None
+            and resume_level is not None
         ):
-            brightness = self._off_brightness
+            brightness = resume_level
 
         if brightness is not None:
             level = min(254, brightness)
-        else:
+        elif self._brightness:
+            level = self._brightness
+        elif resume_level:
             # A light group has no brightness while all of its members are off,
             # so fall back to the level saved when it was turned off
-            level = self._brightness or self._off_brightness or 254
+            level = resume_level
+        else:
+            level = 254
 
         t_log = {}
 
@@ -1454,7 +1471,7 @@ class LightGroup(BaseSharedLight, GroupEntity):
         # "off with transition" and "off brightness" will get overridden when
         # turning on the group, but they are needed for setting the assumed
         # member state correctly, so save them here
-        off_brightness = self._off_brightness if self._off_with_transition else None
+        off_brightness = self._off_resume_level if self._off_with_transition else None
         await super().async_turn_on(**kwargs)
         if self._zha_config_group_members_assume_state:
             self._make_members_assume_group_state(

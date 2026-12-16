@@ -32,7 +32,12 @@ from tests.common import (
 from zha.application import Platform
 from zha.application.gateway import Gateway
 from zha.application.platforms import GroupEntity, PlatformEntity
-from zha.application.platforms.light.const import FLASH_EFFECTS, ColorMode, FlashMode
+from zha.application.platforms.light.const import (
+    DEFAULT_MIN_BRIGHTNESS,
+    FLASH_EFFECTS,
+    ColorMode,
+    FlashMode,
+)
 from zha.zigbee.device import Device
 from zha.zigbee.group import Group, GroupMemberReference
 
@@ -2755,18 +2760,31 @@ async def test_group_member_change_recomputes_member_capabilities(
 
 
 @pytest.mark.parametrize("assume_state", [False, True])
+@pytest.mark.parametrize(
+    ("member_level", "expected_level"),
+    [(64, 64), (1, DEFAULT_MIN_BRIGHTNESS)],
+)
+@pytest.mark.parametrize("second_off_transition", [None, 1])
 @patch(
     "zigpy.zcl.clusters.general.OnOff.request",
     new=AsyncMock(return_value=[sentinel.data, zcl_f.Status.SUCCESS]),
 )
 async def test_group_turn_on_with_transition_after_plain_off(
-    zha_gateway: Gateway, assume_state: bool
+    zha_gateway: Gateway,
+    assume_state: bool,
+    member_level: int,
+    expected_level: int,
+    second_off_transition: int | None,
 ) -> None:
     """Test that a group switched off without a transition resumes its brightness.
 
     While every member is off, the group has no brightness of its own, so a turn on
     with a transition and no brightness uses the level the group saved when it was
     switched off, not full brightness, also after the group was switched off again.
+    When that second switch-off has a transition, a plain turn on resumes the saved
+    level through the "off with transition" path. A saved minimum level is resumed
+    at DEFAULT_MIN_BRIGHTNESS instead, since a "with On/Off" move to the minimum
+    level would leave the lights off.
     """
 
     coordinator = await coordinator_mock(zha_gateway)
@@ -2798,21 +2816,21 @@ async def test_group_turn_on_with_transition_after_plain_off(
         await send_attributes_report(
             zha_gateway,
             device.device.endpoints[1].level,
-            {general.LevelControl.AttributeDefs.current_level.id: 64},
+            {general.LevelControl.AttributeDefs.current_level.id: member_level},
         )
     await zha_gateway.async_block_till_done()
     # group member updates are debounced
     await asyncio.sleep(0.6)
     await zha_gateway.async_block_till_done()
     assert bool(entity.state.on) is True
-    assert entity.state.brightness == 64
+    assert entity.state.brightness == member_level
 
     # switch the group off without a transition
     await entity.async_turn_off()
     await zha_gateway.async_block_till_done()
     assert bool(entity.state.on) is False
     assert entity.state.off_with_transition is False
-    assert entity.state.off_brightness == 64
+    assert entity.state.off_brightness == member_level
 
     # the members report off once the default on/off transition has ended
     await asyncio.sleep(2)
@@ -2828,20 +2846,26 @@ async def test_group_turn_on_with_transition_after_plain_off(
     assert bool(entity.state.on) is False
     # no member is on, so the group has no brightness of its own
     assert entity.state.brightness is None
-    assert entity.state.off_brightness == 64
+    assert entity.state.off_brightness == member_level
 
     # switching the group off again keeps the saved level
-    await entity.async_turn_off()
-    await zha_gateway.async_block_till_done()
-    await asyncio.sleep(2)
-    await zha_gateway.async_block_till_done()
-    assert bool(entity.state.on) is False
-    assert entity.state.off_with_transition is False
-    assert entity.state.off_brightness == 64
-
     level_request = AsyncMock(return_value=[sentinel.data, zcl_f.Status.SUCCESS])
     with patch("zigpy.zcl.clusters.general.LevelControl.request", new=level_request):
-        await entity.async_turn_on(transition=1)
+        await entity.async_turn_off(transition=second_off_transition)
+        await zha_gateway.async_block_till_done()
+        await asyncio.sleep(2)
+        await zha_gateway.async_block_till_done()
+    assert bool(entity.state.on) is False
+    assert entity.state.off_with_transition is (second_off_transition is not None)
+    assert entity.state.off_brightness == member_level
+
+    level_request.reset_mock()
+    with patch("zigpy.zcl.clusters.general.LevelControl.request", new=level_request):
+        if second_off_transition is None:
+            await entity.async_turn_on(transition=1)
+        else:
+            # a plain turn on resumes the level saved before an off with transition
+            await entity.async_turn_on()
         await zha_gateway.async_block_till_done()
 
     group_cluster_level = zha_group.endpoint[general.LevelControl.cluster_id]
@@ -2850,12 +2874,17 @@ async def test_group_turn_on_with_transition_after_plain_off(
             False,
             group_cluster_level.commands_by_name["move_to_level_with_on_off"].id,
             group_cluster_level.commands_by_name["move_to_level_with_on_off"].schema,
-            level=64,
-            transition_time=10,
+            level=expected_level,
+            transition_time=10 if second_off_transition is None else 1,
             expect_reply=True,
             manufacturer=None,
         )
     ]
     assert bool(entity.state.on) is True
-    assert entity.state.brightness == 64
+    assert entity.state.brightness == expected_level
     assert entity.state.off_brightness is None
+    if assume_state and second_off_transition is not None:
+        # the members assume the level the group resumed
+        for device in (device_light_1, device_light_2):
+            member = get_entity(device, platform=Platform.LIGHT)
+            assert member.state.brightness == expected_level
