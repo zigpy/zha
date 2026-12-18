@@ -1976,7 +1976,7 @@ dependencies = [
 
 [package.optional-dependencies]
 testing = [
-    { name = "coloredlogs" },
+    { name = "colorlog" },
     { name = "pytest" },
     { name = "python-slugify" },
 ]
@@ -1984,7 +1984,6 @@ testing = [
 [package.dev-dependencies]
 ci = [
     { name = "codespell" },
-    { name = "coloredlogs" },
     { name = "colorlog" },
     { name = "coverage" },
     { name = "freezegun" },
@@ -2005,7 +2004,6 @@ ci = [
 ]
 testing = [
     { name = "codespell" },
-    { name = "coloredlogs" },
     { name = "colorlog" },
     { name = "coverage" },
     { name = "freezegun" },
@@ -2027,7 +2025,7 @@ testing = [
 requires-dist = [
     { name = "attrs" },
     { name = "bellows", specifier = "==1.3.0" },
-    { name = "coloredlogs", marker = "extra == 'testing'" },
+    { name = "colorlog", marker = "extra == 'testing'" },
     { name = "frozendict" },
     { name = "pytest", marker = "extra == 'testing'" },
     { name = "python-slugify", marker = "extra == 'testing'" },
@@ -2043,7 +2041,6 @@ provides-extras = ["testing"]
 [package.metadata.requires-dev]
 ci = [
     { name = "codespell", specifier = "==2.4.3" },
-    { name = "coloredlogs" },
     { name = "colorlog" },
     { name = "coverage" },
     { name = "freezegun" },
@@ -2064,7 +2061,6 @@ ci = [
 ]
 testing = [
     { name = "codespell", specifier = "==2.4.3" },
-    { name = "coloredlogs" },
     { name = "colorlog" },
     { name = "coverage" },
     { name = "freezegun" },

@@ -31,14 +31,13 @@ exclude = ["tests", "tests.*", "tools", "tools.*"]
 [project.optional-dependencies]
 testing = [
     "pytest",
-    "coloredlogs",
+    "colorlog",
     "python-slugify",
 ]
 
 [dependency-groups]
 testing = [
     "codespell==2.4.3",
-    "coloredlogs",
     "colorlog",
     "coverage",
     "freezegun",
