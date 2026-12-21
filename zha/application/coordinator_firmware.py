@@ -54,7 +54,9 @@ class _FirmwareFamily:
     """Firmware builds of one radio type that share a version scheme."""
 
     radio_type: RadioType
-    # Returns a comparable build number, or None if the version isn't of this family
+    # Returns a comparable build number, or None if the version isn't of this family.
+    # The families of a radio type must not parse the same versions: the first family
+    # that parses the version decides.
     parse_version: Callable[[NodeInfo], int | None]
     # Formats a build number the way users see it in the firmware release names
     format_version: Callable[[int], str]
@@ -117,8 +119,6 @@ def check_coordinator_firmware(
         if family.radio_type is not radio_type:
             continue
 
-        # The families of a radio type must not parse the same versions: the first
-        # family that parses the version decides
         build = family.parse_version(node_info)
         if build is None:
             continue
