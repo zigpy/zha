@@ -48,6 +48,10 @@ from zha.application.const import (
     ZHA_GW_MSG_RAW_INIT,
     RadioType,
 )
+from zha.application.coordinator_firmware import (
+    OutdatedCoordinatorFirmware,
+    check_coordinator_firmware,
+)
 from zha.application.helpers import DeviceAvailabilityChecker, GlobalUpdater, ZHAData
 from zha.async_ import (
     AsyncUtilMixin,
@@ -307,6 +311,15 @@ class Gateway(AsyncUtilMixin, EventBase):
         self.application_controller.local_timezone = self.config.local_timezone
 
         await self.application_controller.startup(auto_form=True)
+
+        if outdated := self.outdated_coordinator_firmware:
+            _LOGGER.warning(
+                "The coordinator firmware %s has known problems (%s), update it to"
+                " %s or newer",
+                outdated.current_version,
+                ", ".join(outdated.problems),
+                outdated.minimum_version,
+            )
 
         coordinator = self.get_or_create_device(self._find_coordinator_device())
         assert isinstance(coordinator, Device)
@@ -758,6 +771,11 @@ class Gateway(AsyncUtilMixin, EventBase):
     def state(self) -> State:
         """Return the active coordinator's network state."""
         return self.application_controller.state
+
+    @property
+    def outdated_coordinator_firmware(self) -> OutdatedCoordinatorFirmware | None:
+        """Return the known problems of the coordinator's firmware, if any."""
+        return check_coordinator_firmware(self.radio_type, self.state.node_info)
 
     @property
     def devices(self) -> dict[EUI64, BaseDevice]:
