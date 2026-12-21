@@ -21,7 +21,10 @@ from zha.application.const import RadioType
 
 
 class CoordinatorFirmwareProblem(enum.StrEnum):
-    """A problem caused by outdated coordinator firmware."""
+    """A problem caused by outdated coordinator firmware.
+
+    The values are stable identifiers, e.g. for translation keys of a consumer.
+    """
 
     # Z-Stack before 20210708 drops incoming frames whose profile doesn't match the
     # profile registered on the destination endpoint. zigpy-znp works around this by
@@ -30,9 +33,11 @@ class CoordinatorFirmwareProblem(enum.StrEnum):
     # (zigpy/zha-device-handlers#4652).
     ZSTACK_ENDPOINT_PROFILE_FILTER = "zstack_endpoint_profile_filter"
 
-    # Z-Stack before 20211217 doesn't answer the Node_Desc_req of Xiaomi and Aqara
-    # devices with Xiaomi's manufacturer code. Several of these devices then report
-    # differently or stop reporting (zigpy/zha-device-handlers#5957).
+    # Z-Stack before 20211217 never answers a Node_Desc_req with Xiaomi's
+    # manufacturer code. Later builds do for devices with the 04:CF:8C and 54:EF:44
+    # IEEE prefixes, when the coordinator can look up the requester's address. Several
+    # of these devices report differently or stop reporting without it
+    # (zigpy/zha-device-handlers#5957).
     ZSTACK_NO_XIAOMI_MANUFACTURER_CODE = "zstack_no_xiaomi_manufacturer_code"
 
 
@@ -74,7 +79,7 @@ def _parse_zstack_3x0_version(node_info: NodeInfo) -> int | None:
     return int(match.group("build"))
 
 
-FIRMWARE_FAMILIES: tuple[_FirmwareFamily, ...] = (
+_FIRMWARE_FAMILIES: tuple[_FirmwareFamily, ...] = (
     _FirmwareFamily(
         radio_type=RadioType.znp,
         parse_version=_parse_zstack_3x0_version,
@@ -108,10 +113,12 @@ def check_coordinator_firmware(
     radio_type: RadioType, node_info: NodeInfo
 ) -> OutdatedCoordinatorFirmware | None:
     """Return the known problems of the coordinator's firmware, if there are any."""
-    for family in FIRMWARE_FAMILIES:
+    for family in _FIRMWARE_FAMILIES:
         if family.radio_type is not radio_type:
             continue
 
+        # The families of a radio type must not parse the same versions: the first
+        # family that parses the version decides
         build = family.parse_version(node_info)
         if build is None:
             continue

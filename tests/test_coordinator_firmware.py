@@ -113,7 +113,8 @@ async def test_gateway_outdated_coordinator_firmware(
     assert [
         record.getMessage()
         for record in caplog.get_records("setup")
-        if record.levelno == logging.WARNING and "coordinator firmware" in record.msg
+        if record.levelno == logging.WARNING
+        and "coordinator firmware" in record.getMessage()
     ] == [
         "The coordinator firmware Z-Stack 20210708 has known problems"
         " (zstack_no_xiaomi_manufacturer_code), update it to 20211217 or newer"
@@ -130,5 +131,5 @@ async def test_gateway_current_coordinator_firmware(
     assert not [
         record
         for record in caplog.get_records("setup")
-        if "coordinator firmware" in record.msg
+        if "coordinator firmware" in record.getMessage()
     ]

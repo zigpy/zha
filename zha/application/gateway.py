@@ -774,7 +774,10 @@ class Gateway(AsyncUtilMixin, EventBase):
 
     @property
     def outdated_coordinator_firmware(self) -> OutdatedCoordinatorFirmware | None:
-        """Return the known problems of the coordinator's firmware, if any."""
+        """Return the known problems of the coordinator's firmware, if any.
+
+        Available once the gateway is initialized, like `state`.
+        """
         return check_coordinator_firmware(self.radio_type, self.state.node_info)
 
     @property
