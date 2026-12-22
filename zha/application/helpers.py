@@ -351,6 +351,7 @@ class DeviceOptions:
         default=CONF_DEFAULT_CONSIDER_UNAVAILABLE_BATTERY
     )
     enable_mains_startup_polling: bool = dataclasses.field(default=True)
+    enable_child_devices: bool = dataclasses.field(default=True)
 
 
 @dataclass(kw_only=True, slots=True)
