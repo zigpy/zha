@@ -433,7 +433,22 @@ class Cover(BaseCover, ZclPlatformEntity):
 
         This considers current state of both the lift and tilt axis.
         """
-        if self._lift_state is None or is_lift_update or refresh:
+        # A movement seen in position reports has no target to determine it from again.
+        # A refresh, which may be due to the other axis, leaves it to its own timer.
+        lift_reported = (
+            self._lift_transition_timer is not None
+            and self._target_lift_position is None
+        )
+        tilt_reported = (
+            self._tilt_transition_timer is not None
+            and self._target_tilt_position is None
+        )
+
+        if (
+            self._lift_state is None
+            or is_lift_update
+            or (refresh and not lift_reported)
+        ):
             self._lift_state = self._determine_state(
                 self.current_cover_position,
                 self._target_lift_position,
@@ -441,7 +456,11 @@ class Cover(BaseCover, ZclPlatformEntity):
                 is_lift_update,
                 self._lift_transition_timer is not None,
             )
-        if self._tilt_state is None or is_tilt_update or refresh:
+        if (
+            self._tilt_state is None
+            or is_tilt_update
+            or (refresh and not tilt_reported)
+        ):
             self._tilt_state = self._determine_state(
                 self.current_cover_tilt_position,
                 self._target_tilt_position,

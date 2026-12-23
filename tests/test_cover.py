@@ -1002,6 +1002,51 @@ async def test_cover_late_failure_keeps_newer_command(
     assert not entity.state.is_closing
 
 
+@pytest.mark.parametrize(
+    "failure",
+    [
+        pytest.param({"side_effect": TimeoutError}, id="timeout"),
+        pytest.param({"return_value": [0x1, zcl_f.Status.FAILURE]}, id="status"),
+    ],
+)
+@pytest.mark.parametrize(
+    ("moving_attr", "failed_command"),
+    [
+        (WCAttrs.current_position_lift_percentage, "async_open_cover_tilt"),
+        (WCAttrs.current_position_tilt_percentage, "async_open_cover"),
+    ],
+)
+async def test_cover_failed_command_keeps_other_axis_moving(
+    zha_gateway: Gateway,
+    moving_attr: zcl_f.ZCLAttributeDef,
+    failed_command: str,
+    failure: dict[str, Any],
+) -> None:
+    """Test that a failed command does not end a reported movement of the other axis."""
+    zha_device, zigpy_cover_device = await device_cover_mock(
+        zha_gateway,
+        current_position_lift_percentage=40,
+        current_position_tilt_percentage=40,
+        window_covering_type=WCT.Tilt_blind_tilt_and_lift,
+    )
+    cluster = zigpy_cover_device.endpoints[1].window_covering
+    entity = get_entity(zha_device, platform=Platform.COVER)
+
+    await send_attributes_report(zha_gateway, cluster, {moving_attr: 50})
+    assert _cover_state(entity) == CoverState.CLOSING
+
+    with (
+        patch("zigpy.zcl.Cluster.request", **failure),
+        pytest.raises((TimeoutError, ZHAException)),
+    ):
+        await getattr(entity, failed_command)()
+    assert _cover_state(entity) == CoverState.CLOSING
+
+    # The movement still ends with its own timer
+    await asyncio.sleep(DEFAULT_MOVEMENT_TIMEOUT + 1)
+    assert _cover_state(entity) == CoverState.OPEN
+
+
 async def test_shade(
     zha_gateway: Gateway,
 ) -> None:
