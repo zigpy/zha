@@ -3,9 +3,11 @@
 # pylint: disable=redefined-outer-name
 
 import asyncio
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from zigpy.exceptions import DeliveryError
 import zigpy.profiles.zha
 import zigpy.types
 from zigpy.zcl.clusters import closures, general
@@ -871,6 +873,133 @@ async def test_cover_failures(zha_gateway: Gateway) -> None:
             cluster.request.call_args[0][1]
             == closures.WindowCovering.ServerCommandDefs.stop.id
         )
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        pytest.param({"side_effect": TimeoutError}, id="timeout"),
+        pytest.param({"side_effect": DeliveryError("Failed")}, id="delivery"),
+        pytest.param({"return_value": [0x1, zcl_f.Status.FAILURE]}, id="status"),
+    ],
+)
+@pytest.mark.parametrize(
+    ("position_attr", "opposite_command", "args"),
+    [
+        (WCAttrs.current_position_lift_percentage, "async_open_cover", ()),
+        (WCAttrs.current_position_lift_percentage, "async_set_cover_position", (90,)),
+        (WCAttrs.current_position_tilt_percentage, "async_open_cover_tilt", ()),
+        (
+            WCAttrs.current_position_tilt_percentage,
+            "async_set_cover_tilt_position",
+            (90,),
+        ),
+    ],
+)
+async def test_cover_state_after_failed_command(
+    zha_gateway: Gateway,
+    position_attr: zcl_f.ZCLAttributeDef,
+    opposite_command: str,
+    args: tuple[int, ...],
+    failure: dict[str, Any],
+) -> None:
+    """Test that a failed command leaves neither a stuck nor a false movement."""
+    zha_device, zigpy_cover_device = await device_cover_mock(
+        zha_gateway,
+        current_position_lift_percentage=40,
+        current_position_tilt_percentage=40,
+        window_covering_type=WCT.Tilt_blind_tilt_and_lift,
+    )
+    cluster = zigpy_cover_device.endpoints[1].window_covering
+    entity = get_entity(zha_device, platform=Platform.COVER)
+    assert _cover_state(entity) == CoverState.OPEN
+
+    # The cover is closing when a command in the other direction fails
+    await send_attributes_report(zha_gateway, cluster, {position_attr: 50})
+    assert _cover_state(entity) == CoverState.CLOSING
+
+    with (
+        patch("zigpy.zcl.Cluster.request", **failure),
+        pytest.raises((TimeoutError, DeliveryError, ZHAException)),
+    ):
+        await getattr(entity, opposite_command)(*args)
+
+    # It does not stay closing without further reports
+    await asyncio.sleep(DEFAULT_MOVEMENT_TIMEOUT + 1)
+    assert _cover_state(entity) == CoverState.OPEN
+
+    # The periodic report of an unchanged position is no movement
+    await send_attributes_report(zha_gateway, cluster, {position_attr: 50})
+    assert _cover_state(entity) == CoverState.OPEN
+
+    # The next change shows the real direction, not the one of the failed command
+    await send_attributes_report(zha_gateway, cluster, {position_attr: 60})
+    assert _cover_state(entity) == CoverState.CLOSING
+    await asyncio.sleep(DEFAULT_MOVEMENT_TIMEOUT + 1)
+    assert _cover_state(entity) == CoverState.OPEN
+
+
+@pytest.mark.parametrize(
+    ("position_attr", "failed_command", "newer_command"),
+    [
+        (
+            WCAttrs.current_position_lift_percentage,
+            "async_open_cover",
+            "async_close_cover",
+        ),
+        (
+            WCAttrs.current_position_lift_percentage,
+            "async_close_cover",
+            "async_close_cover",
+        ),
+        (
+            WCAttrs.current_position_tilt_percentage,
+            "async_open_cover_tilt",
+            "async_close_cover_tilt",
+        ),
+        (
+            WCAttrs.current_position_tilt_percentage,
+            "async_close_cover_tilt",
+            "async_close_cover_tilt",
+        ),
+    ],
+)
+async def test_cover_late_failure_keeps_newer_command(
+    zha_gateway: Gateway,
+    position_attr: zcl_f.ZCLAttributeDef,
+    failed_command: str,
+    newer_command: str,
+) -> None:
+    """Test that a command failing late does not reset a newer command."""
+    zha_device, zigpy_cover_device = await device_cover_mock(
+        zha_gateway,
+        current_position_lift_percentage=40,
+        current_position_tilt_percentage=40,
+        window_covering_type=WCT.Tilt_blind_tilt_and_lift,
+    )
+    cluster = zigpy_cover_device.endpoints[1].window_covering
+    entity = get_entity(zha_device, platform=Platform.COVER)
+    response = asyncio.get_running_loop().create_future()
+
+    async def wait_for_response(*args: Any, **kwargs: Any) -> Any:
+        return await response
+
+    with patch("zigpy.zcl.Cluster.request", side_effect=wait_for_response):
+        failing_command = asyncio.create_task(getattr(entity, failed_command)())
+        await asyncio.sleep(0.1)
+
+    with patch("zigpy.zcl.Cluster.request", return_value=[0x1, zcl_f.Status.SUCCESS]):
+        await getattr(entity, newer_command)()
+    assert _cover_state(entity) == CoverState.CLOSING
+
+    response.set_exception(TimeoutError())
+    with pytest.raises(TimeoutError):
+        await failing_command
+    assert _cover_state(entity) == CoverState.CLOSING
+
+    await send_attributes_report(zha_gateway, cluster, {position_attr: 100})
+    await asyncio.sleep(DEFAULT_MOVEMENT_TIMEOUT + 1)
+    assert not entity.state.is_closing
 
 
 async def test_shade(
