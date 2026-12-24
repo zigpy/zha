@@ -372,11 +372,6 @@ class BaseDevice[ZigpyDeviceT: ZigpyBaseDevice](LogMixin, EventBase):
         self._primary_entity: PlatformEntity | None = None
         self._child_devices: dict[str, ChildDevice] = {}
         self._child_device_primary_entities: dict[str, PlatformEntity] = {}
-        # All entities discovered for this device, including ones removed by a quirk.
-        # Used for aggregating cluster configs so binding/reporting matches the
-        # legacy claim-during-discovery flow (which configured handlers even when
-        # the visible entity was filtered out later).
-        self._discovered_entities: list[PlatformEntity] = []
         self._initialized: bool = False
         self.semaphore: asyncio.Semaphore = asyncio.Semaphore(3)
         self._on_remove_callbacks: list[Callable[[], None]] = []
@@ -400,7 +395,6 @@ class BaseDevice[ZigpyDeviceT: ZigpyBaseDevice](LogMixin, EventBase):
         # references.
         self._on_remove_callbacks.clear()
         self._pending_entities.clear()
-        self._discovered_entities.clear()
         self._child_devices.clear()
         self._child_device_primary_entities.clear()
         # The update entity whose changes `async_initialize` listens to
@@ -898,8 +892,16 @@ class BaseDevice[ZigpyDeviceT: ZigpyBaseDevice](LogMixin, EventBase):
         """
         raise NotImplementedError
 
-    def _discover_new_entities(self) -> None:
-        self._discovered_entities.clear()
+    def _discover_new_entities(self) -> list[PlatformEntity]:
+        """Discover the entities of this device and queue the new ones.
+
+        Returns all of them, including ones removed by a quirk. They are used for
+        aggregating cluster configs so binding/reporting matches the legacy
+        claim-during-discovery flow (which configured handlers even when the visible
+        entity was filtered out later). They must not be kept afterwards: discovery
+        creates every entity anew each time.
+        """
+        discovered_entities: list[PlatformEntity] = []
 
         # Iterate defensively so a failure in any single entity construction
         # does not abort discovery for the rest of the device.
@@ -913,7 +915,7 @@ class BaseDevice[ZigpyDeviceT: ZigpyBaseDevice](LogMixin, EventBase):
                 _LOGGER.exception("Failed to create entity during discovery")
                 continue
 
-            self._discovered_entities.append(entity)
+            discovered_entities.append(entity)
 
             if self._is_entity_removed_by_quirk(entity):
                 continue
@@ -922,7 +924,7 @@ class BaseDevice[ZigpyDeviceT: ZigpyBaseDevice](LogMixin, EventBase):
             self._apply_entity_metadata_changes(entity)
 
             # A copy of a live entity stays inactive, it only contributes its cluster
-            # configs via `_discovered_entities`: its `on_add()` would attach a second
+            # configs via the returned list: its `on_add()` would attach a second
             # set of cluster listeners, duplicating every event until
             # `_add_pending_entities` drops it
             if (entity.PLATFORM, entity.unique_id) in self._platform_entities:
@@ -930,6 +932,8 @@ class BaseDevice[ZigpyDeviceT: ZigpyBaseDevice](LogMixin, EventBase):
 
             entity.on_add()
             self._pending_entities.append(entity)
+
+        return discovered_entities
 
     def _add_entity(self, entity: PlatformEntity, *, emit_event: bool = True) -> None:
         """Add an entity to the device."""
@@ -1071,10 +1075,10 @@ class BaseDevice[ZigpyDeviceT: ZigpyBaseDevice](LogMixin, EventBase):
         self.debug("started initialization")
 
         # We discover prospective entities before initialization
-        self._discover_new_entities()
+        discovered_entities = self._discover_new_entities()
 
         # Read initial attributes from entity-level cluster configs
-        aggregated = aggregate_cluster_configs(self._discovered_entities)
+        aggregated = aggregate_cluster_configs(discovered_entities)
         if aggregated and not self.skip_configuration:
             await initialize_cluster_configs(aggregated, from_cache)
 
@@ -1599,10 +1603,10 @@ class ZigbeeDevice(BaseDevice[ZigpyDevice]):
             self.debug("applying quirks custom device configuration")
             await self._zigpy_device.apply_custom_configuration()
 
-        self._discover_new_entities()
+        discovered_entities = self._discover_new_entities()
 
         # Configure binding and reporting from entity-level cluster configs
-        aggregated = aggregate_cluster_configs(self._discovered_entities)
+        aggregated = aggregate_cluster_configs(discovered_entities)
         if aggregated and not self.skip_configuration:
             await configure_cluster_configs(self, aggregated)
 
