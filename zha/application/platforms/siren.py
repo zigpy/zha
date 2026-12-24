@@ -7,7 +7,7 @@ import asyncio
 import contextlib
 from dataclasses import dataclass
 from enum import Enum, IntFlag
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any
 
 from zigpy.profiles import zha
 from zigpy.zcl.clusters.security import (
@@ -37,13 +37,7 @@ if TYPE_CHECKING:
     from zha.zigbee.device import Device
     from zha.zigbee.endpoint import Endpoint
 
-
 DEFAULT_DURATION = 5  # seconds
-
-ATTR_AVAILABLE_TONES: Final[str] = "available_tones"
-ATTR_DURATION: Final[str] = "duration"
-ATTR_VOLUME_LEVEL: Final[str] = "volume_level"
-ATTR_TONE: Final[str] = "tone"
 
 
 class SirenEntityFeature(IntFlag):

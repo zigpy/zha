@@ -5,11 +5,6 @@ from typing import Final
 
 from zigpy.zcl.clusters.closures import WindowCovering as WindowCoveringCluster
 
-ATTR_CURRENT_POSITION: Final[str] = "current_position"
-ATTR_CURRENT_TILT_POSITION: Final[str] = "current_tilt_position"
-ATTR_POSITION: Final[str] = "position"
-ATTR_TILT_POSITION: Final[str] = "tilt_position"
-
 POSITION_CLOSED: Final[int] = 0
 POSITION_OPEN: Final[int] = 100
 
