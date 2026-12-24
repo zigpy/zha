@@ -86,7 +86,7 @@ def aggregate_cluster_configs(
 ) -> dict[tuple[int, int, bool], AggregatedClusterConfig]:
     """Aggregate cluster configurations from entities.
 
-    Returns a dict keyed by (endpoint_id, cluster_id) with merged configs.
+    Returns a dict keyed by (endpoint_id, cluster_id, is_server) with merged configs.
     """
     result: dict[tuple[int, int, bool], AggregatedClusterConfig] = {}
 
@@ -94,50 +94,33 @@ def aggregate_cluster_configs(
         if not isinstance(entity, ZclPlatformEntity):
             continue
 
-        if not entity._server_cluster_config and not entity._client_cluster_config:
-            continue
+        zigpy_endpoint = entity.endpoint.zigpy_endpoint
 
-        for cluster_id, config in entity._server_cluster_config.items():
-            cluster = entity.endpoint.zigpy_endpoint.in_clusters.get(cluster_id)
-            if cluster is None:
-                continue
+        for is_server, cluster_configs, clusters in (
+            (True, entity._server_cluster_config, zigpy_endpoint.in_clusters),
+            (False, entity._client_cluster_config, zigpy_endpoint.out_clusters),
+        ):
+            for cluster_id, config in cluster_configs.items():
+                cluster = clusters.get(cluster_id)
+                if cluster is None:
+                    continue
 
-            key = (entity.endpoint.id, cluster_id, True)
-            if key not in result:
-                result[key] = AggregatedClusterConfig(cluster=cluster)
-
-            agg = result[key]
-            agg.bind = agg.bind or config.bind
-            agg.entities.append(entity)
-
-            for attr_def, attr_config in config.attributes.items():
-                attr_name = (
-                    attr_def.name if isinstance(attr_def, ZCLAttributeDef) else attr_def
+                agg = result.setdefault(
+                    (entity.endpoint.id, cluster_id, is_server),
+                    AggregatedClusterConfig(cluster=cluster),
                 )
-                if attr_name not in agg.attributes:
-                    agg.attributes[attr_name] = AggregatedAttrConfig()
-                agg.attributes[attr_name].merge(attr_config)
+                agg.bind = agg.bind or config.bind
+                agg.entities.append(entity)
 
-        for cluster_id, config in entity._client_cluster_config.items():
-            cluster = entity.endpoint.zigpy_endpoint.out_clusters.get(cluster_id)
-            if cluster is None:
-                continue
-
-            key = (entity.endpoint.id, cluster_id, False)
-            if key not in result:
-                result[key] = AggregatedClusterConfig(cluster=cluster)
-
-            agg = result[key]
-            agg.bind = agg.bind or config.bind
-            agg.entities.append(entity)
-
-            for attr_def, attr_config in config.attributes.items():
-                attr_name = (
-                    attr_def.name if isinstance(attr_def, ZCLAttributeDef) else attr_def
-                )
-                if attr_name not in agg.attributes:
-                    agg.attributes[attr_name] = AggregatedAttrConfig()
-                agg.attributes[attr_name].merge(attr_config)
+                for attr_def, attr_config in config.attributes.items():
+                    attr_name = (
+                        attr_def.name
+                        if isinstance(attr_def, ZCLAttributeDef)
+                        else attr_def
+                    )
+                    agg.attributes.setdefault(attr_name, AggregatedAttrConfig()).merge(
+                        attr_config
+                    )
 
     return result
 
