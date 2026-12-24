@@ -16,13 +16,7 @@ from zigpy.device import ZigbeeDevice
 import zigpy.exceptions
 import zigpy.types as t
 import zigpy.zcl
-from zigpy.zcl import (
-    AttributeReadEvent,
-    AttributeReportedEvent,
-    AttributeUpdatedEvent,
-    AttributeWrittenEvent,
-    ReportingConfig,
-)
+from zigpy.zcl import ReportingConfig
 from zigpy.zcl.clusters.closures import DoorLock, WindowCovering
 from zigpy.zcl.clusters.general import Identify, LevelControl, OnOff, Ota, Scenes
 from zigpy.zcl.clusters.homeautomation import ElectricalMeasurement
@@ -35,6 +29,7 @@ from zha.application import Platform
 from zha.application.helpers import write_attributes_safe
 from zha.application.platforms import (
     AttrConfig,
+    AttributeEvent,
     ClusterConfig,
     ClusterMatch,
     ZclPlatformEntity,
@@ -95,16 +90,9 @@ class VirtualEntity(ZclPlatformEntity):
             )
 
         if hasattr(self, "handle_attribute_updated"):
-            for event_type in (
-                AttributeReadEvent,
-                AttributeReportedEvent,
-                AttributeUpdatedEvent,
-                AttributeWrittenEvent,
-            ):
-                unsub = self._cluster.on_event(
-                    event_type.event_type, self.handle_attribute_updated
-                )
-                self._on_remove_callbacks.append(unsub)
+            self._listen_to_attribute_events(
+                self._cluster, self.handle_attribute_updated
+            )
 
     def emit_cluster_zha_event(
         self, command: str, arg: list | dict | CommandSchema | None = None
@@ -317,13 +305,7 @@ class OnOffClientCacheSync(VirtualEntity):
         # automations can react to remote button presses.
         self.emit_cluster_zha_event(cmd, args)
 
-    def handle_attribute_updated(
-        self,
-        event: AttributeReadEvent
-        | AttributeReportedEvent
-        | AttributeUpdatedEvent
-        | AttributeWrittenEvent,
-    ) -> None:
+    def handle_attribute_updated(self, event: AttributeEvent) -> None:
         """Relay attribute updates on this client cluster as zha_events."""
         self.emit_cluster_zha_event(
             SIGNAL_ATTR_UPDATED,
@@ -354,13 +336,7 @@ class _ClientClusterZhaEventEmitter(VirtualEntity):
                 self._cluster.server_commands[command_id].name, args
             )
 
-    def handle_attribute_updated(
-        self,
-        event: AttributeReadEvent
-        | AttributeReportedEvent
-        | AttributeUpdatedEvent
-        | AttributeWrittenEvent,
-    ) -> None:
+    def handle_attribute_updated(self, event: AttributeEvent) -> None:
         """Relay client cluster attribute updates as zha_events."""
         self.emit_cluster_zha_event(
             SIGNAL_ATTR_UPDATED,
@@ -538,13 +514,7 @@ class SmartThingsAccelerationEvent(VirtualEntity):
         SMARTTHINGS_ACCELERATION_CLUSTER: ClusterConfig(bind=False),
     }
 
-    def handle_attribute_updated(
-        self,
-        event: AttributeReadEvent
-        | AttributeReportedEvent
-        | AttributeUpdatedEvent
-        | AttributeWrittenEvent,
-    ) -> None:
+    def handle_attribute_updated(self, event: AttributeEvent) -> None:
         """Re-emit the update as a zha_event."""
         self.emit_cluster_zha_event(
             SIGNAL_ATTR_UPDATED,

@@ -8,13 +8,7 @@ import logging
 import math
 from typing import TYPE_CHECKING, Any
 
-from zigpy.zcl import (
-    AttributeReadEvent,
-    AttributeReportedEvent,
-    AttributeUpdatedEvent,
-    AttributeWrittenEvent,
-    ReportingConfig,
-)
+from zigpy.zcl import ReportingConfig
 from zigpy.zcl.clusters.general import AnalogOutput, Basic, LevelControl
 from zigpy.zcl.clusters.hvac import Thermostat
 from zigpy.zcl.clusters.lighting import Ballast, Color
@@ -24,6 +18,7 @@ from zha.application import Platform
 from zha.application.helpers import safe_read, write_attributes_safe
 from zha.application.platforms import (
     AttrConfig,
+    AttributeEvent,
     BaseEntityState,
     ClusterConfig,
     ClusterMatch,
@@ -226,17 +221,7 @@ class AnalogOutputNumber(BaseNumber, ZclPlatformEntity):
     def on_add(self) -> None:
         """Run when entity is added."""
         super().on_add()
-        for event_type in (
-            AttributeReadEvent,
-            AttributeReportedEvent,
-            AttributeUpdatedEvent,
-            AttributeWrittenEvent,
-        ):
-            self._on_remove_callbacks.append(
-                self._cluster.on_event(
-                    event_type.event_type, self.handle_attribute_updated
-                )
-            )
+        self._listen_to_attribute_events(self._cluster, self.handle_attribute_updated)
 
     @property
     def native_value(self) -> float | None:
@@ -265,13 +250,7 @@ class AnalogOutputNumber(BaseNumber, ZclPlatformEntity):
         )
         self.maybe_emit_state_changed_event()
 
-    def handle_attribute_updated(
-        self,
-        event: AttributeReadEvent
-        | AttributeReportedEvent
-        | AttributeUpdatedEvent
-        | AttributeWrittenEvent,
-    ) -> None:
+    def handle_attribute_updated(self, event: AttributeEvent) -> None:
         """Handle value update from cluster."""
         if event.attribute_id in self._capability_attribute_ids:
             self.recompute_capabilities()
@@ -349,17 +328,7 @@ class NumberConfigurationEntity(BaseNumber, ZclPlatformEntity):
     def on_add(self) -> None:
         """Initialize entity."""
         super().on_add()
-        for event_type in (
-            AttributeReadEvent,
-            AttributeReportedEvent,
-            AttributeUpdatedEvent,
-            AttributeWrittenEvent,
-        ):
-            self._on_remove_callbacks.append(
-                self._cluster.on_event(
-                    event_type.event_type, self.handle_attribute_updated
-                )
-            )
+        self._listen_to_attribute_events(self._cluster, self.handle_attribute_updated)
 
     @property
     def native_value(self) -> float | None:
@@ -388,13 +357,7 @@ class NumberConfigurationEntity(BaseNumber, ZclPlatformEntity):
         _LOGGER.debug("read value=%s", result.get(self._attribute_name))
         self.maybe_emit_state_changed_event()
 
-    def handle_attribute_updated(
-        self,
-        event: AttributeReadEvent
-        | AttributeReportedEvent
-        | AttributeUpdatedEvent
-        | AttributeWrittenEvent,
-    ) -> None:
+    def handle_attribute_updated(self, event: AttributeEvent) -> None:
         """Handle value update from cluster."""
         if event.attribute_name in self._capability_attribute_names:
             self.recompute_capabilities()

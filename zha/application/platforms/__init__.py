@@ -21,7 +21,13 @@ from zigpy.types import ClusterId
 from zigpy.types.named import EUI64
 from zigpy.typing import UNDEFINED, UndefinedType
 import zigpy.zcl
-from zigpy.zcl import ReportingConfig
+from zigpy.zcl import (
+    AttributeReadEvent,
+    AttributeReportedEvent,
+    AttributeUpdatedEvent,
+    AttributeWrittenEvent,
+    ReportingConfig,
+)
 from zigpy.zcl.foundation import ZCLAttributeDef
 
 from zha.application import EntityType, Platform
@@ -41,6 +47,14 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 DEFAULT_UPDATE_GROUP_FROM_CHILD_DELAY: float = 0.5
+
+# The events carrying a new or refreshed value of a cluster attribute
+type AttributeEvent = (
+    AttributeReadEvent
+    | AttributeReportedEvent
+    | AttributeUpdatedEvent
+    | AttributeWrittenEvent
+)
 
 ENTITY_REGISTRY: dict[ClusterId | int, list[type[ZclPlatformEntity]]] = defaultdict(
     list
@@ -773,6 +787,20 @@ class ZclPlatformEntity(PlatformEntity):
     def cluster(self) -> zigpy.zcl.Cluster:
         """Return the ZCL cluster backing this entity."""
         return self._cluster
+
+    def _listen_to_attribute_events(
+        self, cluster: zigpy.zcl.Cluster, handler: Callable[[AttributeEvent], None]
+    ) -> None:
+        """Call `handler` for the attribute events of a cluster until removal."""
+        for event_type in (
+            AttributeReadEvent,
+            AttributeReportedEvent,
+            AttributeUpdatedEvent,
+            AttributeWrittenEvent,
+        ):
+            self._on_remove_callbacks.append(
+                cluster.on_event(event_type.event_type, handler)
+            )
 
     @property
     def group_member(self) -> bool:

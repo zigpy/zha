@@ -17,15 +17,7 @@ from zigpy import types
 from zigpy.profiles.zha import PROFILE_ID as ZHA_PROFILE_ID
 from zigpy.profiles.zll import PROFILE_ID as ZLL_PROFILE_ID
 from zigpy.state import Counter, State
-from zigpy.zcl import (
-    AttributeReadEvent,
-    AttributeReportedEvent,
-    AttributeUpdatedEvent,
-    AttributeWrittenEvent,
-    Cluster,
-    ReportingConfig,
-    foundation,
-)
+from zigpy.zcl import Cluster, ReportingConfig, foundation
 from zigpy.zcl.clusters.closures import WindowCovering
 from zigpy.zcl.clusters.general import (
     AnalogInput,
@@ -61,6 +53,7 @@ from zha.application import Platform
 from zha.application.helpers import safe_read
 from zha.application.platforms import (
     AttrConfig,
+    AttributeEvent,
     BaseEntityState,
     ClusterConfig,
     ClusterMatch,
@@ -286,17 +279,7 @@ class Sensor(BaseSensor, ZclPlatformEntity):
     def on_add(self) -> None:
         """Run when entity is added."""
         super().on_add()
-        for event_type in (
-            AttributeReadEvent,
-            AttributeReportedEvent,
-            AttributeUpdatedEvent,
-            AttributeWrittenEvent,
-        ):
-            self._on_remove_callbacks.append(
-                self._cluster.on_event(
-                    event_type.event_type, self.handle_attribute_updated
-                )
-            )
+        self._listen_to_attribute_events(self._cluster, self.handle_attribute_updated)
 
     def _is_supported(self) -> bool:
         if (
@@ -347,13 +330,7 @@ class Sensor(BaseSensor, ZclPlatformEntity):
             return self._attribute_converter(raw_state)
         return self.formatter(raw_state)
 
-    def handle_attribute_updated(
-        self,
-        event: AttributeReadEvent
-        | AttributeReportedEvent
-        | AttributeUpdatedEvent
-        | AttributeWrittenEvent,
-    ) -> None:
+    def handle_attribute_updated(self, event: AttributeEvent) -> None:
         """Handle attribute updates from the cluster."""
         if (
             event.attribute_name == self._attribute_name

@@ -9,13 +9,7 @@ import logging
 from typing import TYPE_CHECKING, Any, cast
 
 from zigpy import types
-from zigpy.zcl import (
-    AttributeReadEvent,
-    AttributeReportedEvent,
-    AttributeUpdatedEvent,
-    AttributeWrittenEvent,
-    ReportingConfig,
-)
+from zigpy.zcl import ReportingConfig
 from zigpy.zcl.clusters.general import LevelControl, OnOff
 from zigpy.zcl.clusters.hvac import Thermostat, UserInterface
 from zigpy.zcl.clusters.measurement import OccupancySensing
@@ -31,6 +25,7 @@ from zha.application import Platform
 from zha.application.helpers import write_attributes_safe
 from zha.application.platforms import (
     AttrConfig,
+    AttributeEvent,
     BaseEntity,
     BaseEntityState,
     ClusterConfig,
@@ -274,17 +269,7 @@ class ZCLEnumSelectEntity(BaseSelectEntity, ZclPlatformEntity):
     def on_add(self) -> None:
         """Run when entity is added."""
         super().on_add()
-        for event_type in (
-            AttributeReadEvent,
-            AttributeReportedEvent,
-            AttributeUpdatedEvent,
-            AttributeWrittenEvent,
-        ):
-            self._on_remove_callbacks.append(
-                self._cluster.on_event(
-                    event_type.event_type, self.handle_attribute_updated
-                )
-            )
+        self._listen_to_attribute_events(self._cluster, self.handle_attribute_updated)
 
     def _is_supported(self) -> bool:
         if (
@@ -327,13 +312,7 @@ class ZCLEnumSelectEntity(BaseSelectEntity, ZclPlatformEntity):
         )
         self.maybe_emit_state_changed_event()
 
-    def handle_attribute_updated(
-        self,
-        event: AttributeReadEvent
-        | AttributeReportedEvent
-        | AttributeUpdatedEvent
-        | AttributeWrittenEvent,
-    ) -> None:
+    def handle_attribute_updated(self, event: AttributeEvent) -> None:
         """Handle value update from cluster."""
         if event.attribute_name == self._attribute_name:
             self.maybe_emit_state_changed_event()

@@ -11,19 +11,14 @@ from typing import TYPE_CHECKING, Any, Final
 
 from zigpy.exceptions import DeliveryError
 from zigpy.ota import OtaImagesResult, OtaImageWithMetadata
-from zigpy.zcl import (
-    AttributeReadEvent,
-    AttributeReportedEvent,
-    AttributeUpdatedEvent,
-    AttributeWrittenEvent,
-    OtaImageAvailableEvent,
-)
+from zigpy.zcl import OtaImageAvailableEvent
 from zigpy.zcl.clusters.general import Ota
 from zigpy.zcl.foundation import Status
 
 from zha.application import Platform
 from zha.application.platforms import (
     AttrConfig,
+    AttributeEvent,
     BaseEntityState,
     ClusterConfig,
     ClusterMatch,
@@ -175,13 +170,7 @@ class BaseFirmwareUpdateEntity(PlatformEntity, ABC):
         """Flag supported features."""
         return self._attr_supported_features
 
-    def handle_attribute_updated(
-        self,
-        event: AttributeReadEvent
-        | AttributeReportedEvent
-        | AttributeUpdatedEvent
-        | AttributeWrittenEvent,
-    ) -> None:
+    def handle_attribute_updated(self, event: AttributeEvent) -> None:
         """Handle attribute updates on the OTA cluster."""
         if event.attribute_id == Ota.AttributeDefs.current_file_version.id:
             self._attr_installed_version = f"0x{event.value:08x}"
@@ -410,17 +399,7 @@ class FirmwareUpdateEntity(BaseFirmwareUpdateEntity, ZclPlatformEntity):
         """Call when entity is added."""
         super().on_add()
 
-        for event_type in (
-            AttributeReadEvent,
-            AttributeReportedEvent,
-            AttributeUpdatedEvent,
-            AttributeWrittenEvent,
-        ):
-            self._on_remove_callbacks.append(
-                self._cluster.on_event(
-                    event_type.event_type, self.handle_attribute_updated
-                )
-            )
+        self._listen_to_attribute_events(self._cluster, self.handle_attribute_updated)
         self._on_remove_callbacks.append(
             self._cluster.on_event(
                 OtaImageAvailableEvent.event_type,

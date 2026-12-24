@@ -13,13 +13,7 @@ import itertools
 import logging
 from typing import TYPE_CHECKING, Any
 
-from zigpy.zcl import (
-    AttributeReadEvent,
-    AttributeReportedEvent,
-    AttributeUpdatedEvent,
-    AttributeWrittenEvent,
-    ReportingConfig,
-)
+from zigpy.zcl import ReportingConfig
 from zigpy.zcl.clusters.general import Identify, LevelControl, OnOff
 from zigpy.zcl.clusters.lighting import Color, ColorCapabilities, Options
 from zigpy.zcl.foundation import Status
@@ -29,6 +23,7 @@ from zha.application.helpers import safe_read
 from zha.application.platforms import (
     DEFAULT_UPDATE_GROUP_FROM_CHILD_DELAY,
     AttrConfig,
+    AttributeEvent,
     BaseEntity,
     BaseEntityState,
     ClusterConfig,
@@ -1016,30 +1011,14 @@ class Light(BaseSharedLight, ZclPlatformEntity):
         """Run when entity is added."""
         super().on_add()
         assert self._on_off_cluster is not None
-        for event_type in (
-            AttributeReadEvent,
-            AttributeReportedEvent,
-            AttributeUpdatedEvent,
-            AttributeWrittenEvent,
-        ):
-            self._on_remove_callbacks.append(
-                self._on_off_cluster.on_event(
-                    event_type.event_type, self.handle_attribute_updated
-                )
-            )
+        self._listen_to_attribute_events(
+            self._on_off_cluster, self.handle_attribute_updated
+        )
 
         if self._level_cluster is not None:
-            for event_type in (
-                AttributeReadEvent,
-                AttributeReportedEvent,
-                AttributeUpdatedEvent,
-                AttributeWrittenEvent,
-            ):
-                self._on_remove_callbacks.append(
-                    self._level_cluster.on_event(
-                        event_type.event_type, self.handle_level_attribute_updated
-                    )
-                )
+            self._listen_to_attribute_events(
+                self._level_cluster, self.handle_level_attribute_updated
+            )
 
         self.start_polling()
 
@@ -1103,13 +1082,7 @@ class Light(BaseSharedLight, ZclPlatformEntity):
 
         self._effect_list = effect_list
 
-    def handle_level_attribute_updated(
-        self,
-        event: AttributeReadEvent
-        | AttributeReportedEvent
-        | AttributeUpdatedEvent
-        | AttributeWrittenEvent,
-    ) -> None:
+    def handle_level_attribute_updated(self, event: AttributeEvent) -> None:
         """Set the brightness of this light between 0..254.
 
         brightness level 255 is a special value instructing the device to come
@@ -1171,13 +1144,7 @@ class Light(BaseSharedLight, ZclPlatformEntity):
         self.debug("group transition completed - unsetting member transitioning flag")
         self._transitioning_group = False
 
-    def handle_attribute_updated(
-        self,
-        event: AttributeReadEvent
-        | AttributeReportedEvent
-        | AttributeUpdatedEvent
-        | AttributeWrittenEvent,
-    ) -> None:
+    def handle_attribute_updated(self, event: AttributeEvent) -> None:
         """Set the state."""
         if event.attribute_id != OnOff.AttributeDefs.on_off.id:
             return

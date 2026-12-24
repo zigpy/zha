@@ -10,13 +10,7 @@ import functools
 from typing import TYPE_CHECKING
 
 from zigpy.profiles import zha
-from zigpy.zcl import (
-    AttributeReadEvent,
-    AttributeReportedEvent,
-    AttributeUpdatedEvent,
-    AttributeWrittenEvent,
-    ReportingConfig,
-)
+from zigpy.zcl import ReportingConfig
 from zigpy.zcl.clusters.hvac import (
     Fan as FanCluster,
     RunningState,
@@ -28,6 +22,7 @@ from zha.application import Platform
 from zha.application.helpers import write_attributes_safe
 from zha.application.platforms import (
     AttrConfig,
+    AttributeEvent,
     BaseEntityState,
     ClusterConfig,
     ClusterMatch,
@@ -554,17 +549,7 @@ class Thermostat(BaseThermostat, ZclPlatformEntity):
         if self._fan_cluster is not None:
             clusters.append(self._fan_cluster)
         for cluster in clusters:
-            for event_type in (
-                AttributeReadEvent,
-                AttributeReportedEvent,
-                AttributeUpdatedEvent,
-                AttributeWrittenEvent,
-            ):
-                self._on_remove_callbacks.append(
-                    cluster.on_event(
-                        event_type.event_type, self.handle_attribute_updated
-                    )
-                )
+            self._listen_to_attribute_events(cluster, self.handle_attribute_updated)
 
     @property
     def state(self) -> ThermostatState:
@@ -801,23 +786,11 @@ class Thermostat(BaseThermostat, ZclPlatformEntity):
             return self.DEFAULT_MIN_TEMP
         return round(min(temps) / ZCL_TEMP, 1)
 
-    def handle_attribute_updated(
-        self,
-        event: AttributeReadEvent
-        | AttributeReportedEvent
-        | AttributeUpdatedEvent
-        | AttributeWrittenEvent,
-    ) -> None:
+    def handle_attribute_updated(self, event: AttributeEvent) -> None:
         """Handle attribute update from device."""
         self.device.gateway.async_create_task(self._handle_attribute_updated(event))
 
-    async def _handle_attribute_updated(
-        self,
-        event: AttributeReadEvent
-        | AttributeReportedEvent
-        | AttributeUpdatedEvent
-        | AttributeWrittenEvent,
-    ) -> None:
+    async def _handle_attribute_updated(self, event: AttributeEvent) -> None:
         """Handle attribute update from device."""
         if (
             event.attribute_name in (ATTR_OCCP_COOL_SETPT, ATTR_OCCP_HEAT_SETPT)
@@ -1219,13 +1192,7 @@ class MoesThermostat(Thermostat):
         """Return only the heat mode, because the device can't be turned off."""
         return [HVACMode.HEAT]
 
-    def handle_attribute_updated(
-        self,
-        event: AttributeReadEvent
-        | AttributeReportedEvent
-        | AttributeUpdatedEvent
-        | AttributeWrittenEvent,
-    ) -> None:
+    def handle_attribute_updated(self, event: AttributeEvent) -> None:
         """Handle attribute update from device."""
         if event.attribute_name == "operation_preset":
             if event.value == 0:
@@ -1305,13 +1272,7 @@ class BecaThermostat(Thermostat):
         """Return only the heat mode, because the device can't be turned off."""
         return [HVACMode.HEAT]
 
-    def handle_attribute_updated(
-        self,
-        event: AttributeReadEvent
-        | AttributeReportedEvent
-        | AttributeUpdatedEvent
-        | AttributeWrittenEvent,
-    ) -> None:
+    def handle_attribute_updated(self, event: AttributeEvent) -> None:
         """Handle attribute update from device."""
         if event.attribute_name == "operation_preset":
             if event.value == 0:
@@ -1416,13 +1377,7 @@ class ZONNSMARTThermostat(Thermostat):
         ]
         self._supported_features |= ClimateEntityFeature.PRESET_MODE
 
-    def handle_attribute_updated(
-        self,
-        event: AttributeReadEvent
-        | AttributeReportedEvent
-        | AttributeUpdatedEvent
-        | AttributeWrittenEvent,
-    ) -> None:
+    def handle_attribute_updated(self, event: AttributeEvent) -> None:
         """Handle attribute update from device."""
         if event.attribute_name == "operation_preset":
             if event.value == 0:
