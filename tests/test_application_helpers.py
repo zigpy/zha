@@ -3,6 +3,7 @@
 from typing import Any
 
 import pytest
+import voluptuous as vol
 from zigpy.device import ZigbeeDevice
 from zigpy.profiles import zha
 import zigpy.types as t
@@ -20,9 +21,11 @@ from tests.common import (
 from zha.application.gateway import Gateway
 from zha.application.helpers import (
     async_is_bindable_target,
+    convert_install_code,
     convert_to_zcl_values,
     convert_zcl_value,
     get_matched_clusters,
+    qr_to_install_code,
 )
 
 IEEE_GROUPABLE_DEVICE = "01:2d:6f:00:0a:90:69:e8"
@@ -187,3 +190,43 @@ def test_convert_to_zcl_values() -> None:
         fields={"identify_time": "1"},
         schema=identify_schema,
     ) == {"identify_time": 1}
+
+
+INSTALL_CODE = "52797BF4A5084DAA8E1712B61741CA024051"
+
+
+@pytest.mark.parametrize(
+    ("qr_code", "ieee"),
+    [
+        (f"000D6FFFFED4163B|{INSTALL_CODE}", "00:0d:6f:ff:fe:d4:16:3b"),
+        # Somfy, with extra data after the install code
+        (f"Z:4CC206FFFE805E7A$I:{INSTALL_CODE}$D:202", "4c:c2:06:ff:fe:80:5e:7a"),
+        # Atlantic, with a reversed IEEE address
+        (f"Z:22B78EFEFF16A720$I:{INSTALL_CODE}", "20:a7:16:ff:fe:8e:b7:22"),
+        (f"HUE:Z:{INSTALL_CODE} M:001788010CE5C843", "00:17:88:01:0c:e5:c8:43"),
+    ],
+)
+def test_qr_to_install_code(qr_code: str, ieee: str) -> None:
+    """Test parsing install code QR codes."""
+    assert qr_to_install_code(qr_code) == (
+        t.EUI64.convert(ieee),
+        convert_install_code(INSTALL_CODE),
+    )
+
+
+@pytest.mark.parametrize(
+    "qr_code", ["unknown", f"000D6FFFFED4163B|{INSTALL_CODE[:-1]}2"]
+)
+def test_qr_to_install_code_invalid(qr_code: str) -> None:
+    """Test that unknown QR codes and invalid install codes are rejected."""
+    with pytest.raises(vol.Invalid, match="couldn't convert qr code"):
+        qr_to_install_code(qr_code)
+
+
+@pytest.mark.parametrize(
+    "install_code", ["zz", INSTALL_CODE[:-2], f"{INSTALL_CODE[:-1]}2"]
+)
+def test_convert_install_code_invalid(install_code: str) -> None:
+    """Test that invalid install codes are rejected."""
+    with pytest.raises(vol.Invalid):
+        convert_install_code(install_code)

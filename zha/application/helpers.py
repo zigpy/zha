@@ -13,7 +13,6 @@ from dataclasses import dataclass
 import datetime as dt
 import enum
 import logging
-import re
 from typing import TYPE_CHECKING, Any
 
 import voluptuous as vol
@@ -263,69 +262,18 @@ def convert_install_code(value: str) -> zigpy.types.KeyData:
     if len(code) != 18:  # 16 byte code + 2 crc bytes
         raise vol.Invalid("invalid length of the install code")
 
-    link_key = zigpy.util.convert_install_code(code)
-    if link_key is None:
-        raise vol.Invalid("invalid install code")
-
-    return link_key
-
-
-QR_CODES = (
-    # Consciot
-    r"^([\da-fA-F]{16})\|([\da-fA-F]{36})$",
-    # Enbrighten
-    r"""
-        ^Z:
-        ([0-9a-fA-F]{16})  # IEEE address
-        \$I:
-        ([0-9a-fA-F]{36})  # install code
-        $
-    """,
-    # Aqara
-    r"""
-        \$A:
-        ([0-9a-fA-F]{16})  # IEEE address
-        \$I:
-        ([0-9a-fA-F]{36})  # install code
-        $
-    """,
-    # Bosch
-    r"""
-        ^RB01SG
-        [0-9a-fA-F]{34}
-        ([0-9a-fA-F]{16}) # IEEE address
-        DLK
-        ([0-9a-fA-F]{36}|[0-9a-fA-F]{32}) # install code / link key
-        $
-    """,
-)
+    try:
+        return zigpy.util.convert_install_code(code)
+    except ValueError as exc:
+        raise vol.Invalid("invalid install code") from exc
 
 
 def qr_to_install_code(qr_code: str) -> tuple[zigpy.types.EUI64, zigpy.types.KeyData]:
-    """Try to parse the QR code.
-
-    if successful, return a tuple of a EUI64 address and install code.
-    """
-
-    for code_pattern in QR_CODES:
-        match = re.search(code_pattern, qr_code, re.VERBOSE)
-        if match is None:
-            continue
-
-        ieee_hex = binascii.unhexlify(match[1])
-        ieee = zigpy.types.EUI64(ieee_hex[::-1])
-
-        # Bosch supplies (A) device specific link key (DSLK) or (A) install code + crc
-        if "RB01SG" in code_pattern and len(match[2]) == 32:
-            link_key_hex = binascii.unhexlify(match[2])
-            link_key = zigpy.types.KeyData(link_key_hex)
-            return ieee, link_key
-        install_code = match[2]
-        # install_code sanity check
-        link_key = convert_install_code(install_code)
-        return ieee, link_key
-
-    raise vol.Invalid(f"couldn't convert qr code: {qr_code}")
+    """Parse an install code QR code into the IEEE address and link key."""
+    try:
+        return zigpy.util.parse_install_code_qr(qr_code)
+    except ValueError as exc:
+        raise vol.Invalid(f"couldn't convert qr code: {qr_code}") from exc
 
 
 @dataclass(kw_only=True, slots=True)
