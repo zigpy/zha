@@ -97,7 +97,7 @@ class GroupMember(LogMixin):
         """Return the ZHA device for this group member."""
         return self._device
 
-    @cached_property
+    @property
     def member_info(self) -> GroupMemberInfo:
         """Get ZHA group info."""
         return GroupMemberInfo(
@@ -190,7 +190,7 @@ class Group(LogMixin):
             if member_ieee in self._gateway.devices
         ]
 
-    @cached_property
+    @property
     def state(self) -> GroupInfo:
         """Get ZHA group info."""
         return GroupInfo(
@@ -247,12 +247,9 @@ class Group(LogMixin):
 
     def clear_caches(self) -> None:
         """Clear cached properties."""
-        if hasattr(self, "all_member_entity_unique_ids"):
-            delattr(self, "all_member_entity_unique_ids")
-        if hasattr(self, "state"):
-            delattr(self, "state")
-        if hasattr(self, "members"):
-            delattr(self, "members")
+        # Not `hasattr()`, which would compute a property that isn't cached yet
+        for name in ("all_member_entity_unique_ids", "members"):
+            self.__dict__.pop(name, None)
 
     def update_entity_subscriptions(self) -> None:
         """Update the entity event subscriptions.
