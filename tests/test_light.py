@@ -2102,6 +2102,44 @@ async def test_turn_on_during_off_transition(zha_gateway: Gateway) -> None:
     assert bool(entity.state.on) is False
 
 
+@pytest.mark.parametrize(
+    ("transitions", "replies"),
+    [
+        # The longer transition is the second one
+        ((1, 8), (0.1, 0.1)),
+        # The shorter one is, and is answered first
+        ((8, 1), (0.5, 0.1)),
+    ],
+)
+async def test_overlapping_turn_on_keeps_last_transition(
+    zha_gateway: Gateway,
+    transitions: tuple[int, int],
+    replies: tuple[float, float],
+) -> None:
+    """Of two overlapping turn on calls, the last one's transition time counts."""
+    zigpy_device = create_mock_zigpy_device(zha_gateway, LIGHT_LEVEL)
+    zha_device = await join_zigpy_device(zha_gateway, zigpy_device)
+    entity = get_entity(zha_device, platform=Platform.LIGHT)
+    reply_delays = iter(replies)
+
+    async def slow_request(*args, **kwargs):
+        await asyncio.sleep(next(reply_delays))
+        return [sentinel.data, zcl_f.Status.SUCCESS]
+
+    with patch(
+        "zigpy.zcl.clusters.general.LevelControl.request", side_effect=slow_request
+    ):
+        await asyncio.gather(
+            entity.async_turn_on(brightness=100, transition=transitions[0]),
+            entity.async_turn_on(brightness=200, transition=transitions[1]),
+        )
+
+    await asyncio.sleep(transitions[1] - 0.5)
+    assert entity.is_transitioning
+    await asyncio.sleep(2)
+    assert not entity.is_transitioning
+
+
 @patch(
     "zigpy.zcl.clusters.general.OnOff.request",
     new=AsyncMock(return_value=[sentinel.data, zcl_f.Status.SUCCESS]),

@@ -273,6 +273,7 @@ class BaseSharedLight(BaseLight):
         self._transitioning_individual: bool = False
         self._transitioning_group: bool = False
         self._transition_listener: asyncio.TimerHandle | None = None
+        self._transition_command: int = 0
         self._transition_brightness_buffer: int | None = None
 
         self._internal_supported_color_modes: set[ColorMode] = set()
@@ -431,6 +432,7 @@ class BaseSharedLight(BaseLight):
         #   as a brightness call might have come through.
         if set_transition_flag:
             self.async_transition_set_flag()
+        transition_command = self._transition_command
 
         try:
             await self._async_turn_on_impl(
@@ -445,6 +447,7 @@ class BaseSharedLight(BaseLight):
                 brightness_supported=brightness_supported,
                 set_transition_flag=set_transition_flag,
                 transition_time=transition_time,
+                transition_command=transition_command,
             )
         finally:
             # If the task was cancelled (e.g. by a mode: restart automation) before
@@ -466,6 +469,7 @@ class BaseSharedLight(BaseLight):
         brightness_supported: bool,
         set_transition_flag: bool,
         transition_time: float,
+        transition_command: int,
     ) -> None:
         """Implement the turn on logic."""
         # If the light is currently off but a turn_on call with a color/temperature is
@@ -593,7 +597,7 @@ class BaseSharedLight(BaseLight):
                 # 'On' call failed, but as brightness may still transition
                 # (for FORCE_ON lights), we start the timer to unset the flag after
                 # the transition_time if necessary.
-                self.async_transition_start_timer(transition_time)
+                self.async_transition_start_timer(transition_time, transition_command)
                 self.debug("turned on: %s", t_log)
                 return
             self._state = True
@@ -609,7 +613,7 @@ class BaseSharedLight(BaseLight):
             ):
                 # Color calls failed, but as brightness may still transition,
                 # we start the timer to unset the flag
-                self.async_transition_start_timer(transition_time)
+                self.async_transition_start_timer(transition_time, transition_command)
                 self.debug("turned on: %s", t_log)
                 return
 
@@ -637,7 +641,7 @@ class BaseSharedLight(BaseLight):
         # Our light is guaranteed to have just started the transitioning process
         # if necessary, so we start the delay for the transition (to stop parsing
         # attribute reports after the completed transition).
-        self.async_transition_start_timer(transition_time)
+        self.async_transition_start_timer(transition_time, transition_command)
 
         if self._color_cluster is not None:
             if effect == EFFECT_COLORLOOP:
@@ -699,6 +703,7 @@ class BaseSharedLight(BaseLight):
         )
         if set_transition_flag:
             self.async_transition_set_flag()
+        transition_command = self._transition_command
 
         try:
             # is not none looks odd here, but it will override built in bulb
@@ -718,7 +723,7 @@ class BaseSharedLight(BaseLight):
 
             # Pause parsing attribute reports until transition is complete
             if set_transition_flag:
-                self.async_transition_start_timer(transition_time)
+                self.async_transition_start_timer(transition_time, transition_command)
             self.debug("turned off: %s", result)
             if result[1] is not Status.SUCCESS:
                 return
@@ -795,6 +800,7 @@ class BaseSharedLight(BaseLight):
     def async_transition_set_flag(self) -> None:
         """Set _transitioning to True."""
         self.debug("setting transitioning flag to True")
+        self._transition_command += 1
         self._transitioning_individual = True
         self._transitioning_group = False
         self._transition_brightness_buffer = None
@@ -805,16 +811,22 @@ class BaseSharedLight(BaseLight):
 
         self._async_unsub_transition_listener()
 
-    def async_transition_start_timer(self, transition_time) -> None:
+    def async_transition_start_timer(
+        self, transition_time: float, command: int
+    ) -> None:
         """Start a timer to unset _transitioning_individual after transition_time.
 
-        If necessary.
+        If necessary. `command` is the `_transition_command` of the caller.
         """
         if not transition_time:
+            return
+        # Commands can overlap and be answered in any order: the timer of the newest counts
+        if self._transition_listener and command != self._transition_command:
             return
         # For longer transitions, we want to extend the timer a bit more
         if transition_time >= DEFAULT_LONG_TRANSITION_TIME:
             transition_time += DEFAULT_EXTRA_TRANSITION_DELAY_LONG
+        self._async_unsub_transition_listener()
         self.debug("starting transitioning timer for %s", transition_time)
         self._transition_listener = asyncio.get_running_loop().call_later(
             transition_time,
