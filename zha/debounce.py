@@ -4,19 +4,15 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
+import inspect
 from logging import Logger
-from typing import TYPE_CHECKING, Generic, TypeVar
-
-from zha.async_ import ZHAJob
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from zha.application.gateway import Gateway
 
 
-_R_co = TypeVar("_R_co", covariant=True)
-
-
-class Debouncer(Generic[_R_co]):  # noqa: UP046
+class Debouncer:
     """Class to rate limit calls to a specific command."""
 
     def __init__(
@@ -26,53 +22,31 @@ class Debouncer(Generic[_R_co]):  # noqa: UP046
         *,
         cooldown: float,
         immediate: bool,
-        function: Callable[[], _R_co] | None = None,
-        background: bool = False,
+        function: Callable[[], Any],
     ) -> None:
         """Initialize debounce.
 
         immediate: indicate if the function needs to be called right away and
                    wait <cooldown> until executing next invocation.
-        function: optional and can be instantiated later.
         """
         self.gateway = gateway
         self.logger = logger
-        self._function = function
+        self.function = function
         self.cooldown = cooldown
         self.immediate = immediate
         self._timer_task: asyncio.TimerHandle | None = None
         self._execute_at_end_of_timer: bool = False
         self._execute_lock = asyncio.Lock()
-        self._background = background
-        self._job: ZHAJob[[], _R_co] | None = (
-            None
-            if function is None
-            else ZHAJob(
-                function, f"debouncer cooldown={cooldown}, immediate={immediate}"
-            )
-        )
         self._shutdown_requested = False
 
-    @property
-    def function(self) -> Callable[[], _R_co] | None:
-        """Return the function being wrapped by the Debouncer."""
-        return self._function
-
-    @function.setter
-    def function(self, function: Callable[[], _R_co]) -> None:
-        """Update the function being wrapped by the Debouncer."""
-        self._function = function
-        if self._job is None or function != self._job.target:
-            self._job = ZHAJob(
-                function,
-                f"debouncer cooldown={self.cooldown}, immediate={self.immediate}",
+    async def _call_function(self) -> None:
+        """Call the function, a coroutine function in a task of the gateway."""
+        if inspect.iscoroutinefunction(self.function):
+            await self.gateway.async_create_task(
+                self.function(), f"debouncer {self.function}", eager_start=True
             )
-
-    def async_schedule_call(self) -> None:
-        """Schedule a call to the function."""
-        if self._async_schedule_or_call_now():
-            self._execute_at_end_of_timer = True
-            self._on_debounce()
+        else:
+            self.function()
 
     def _async_schedule_or_call_now(self) -> bool:
         """Check if a call should be scheduled.
@@ -86,9 +60,7 @@ class Debouncer(Generic[_R_co]):  # noqa: UP046
             return False
 
         if self._timer_task:
-            if not self._execute_at_end_of_timer:
-                self._execute_at_end_of_timer = True
-
+            self._execute_at_end_of_timer = True
             return False
 
         # Locked means a call is in progress. It may have read its inputs before this
@@ -114,19 +86,13 @@ class Debouncer(Generic[_R_co]):  # noqa: UP046
             if self._timer_task:
                 return
 
-            assert self._job is not None
             try:
-                if task := self.gateway.async_run_zha_job(
-                    self._job, background=self._background
-                ):
-                    await task
+                await self._call_function()
             finally:
                 self._schedule_timer()
 
     async def _handle_timer_finish(self) -> None:
         """Handle a finished timer."""
-        assert self._job is not None
-
         self._execute_at_end_of_timer = False
 
         # Locked means a call is in progress. Any call is good, so abort.
@@ -139,10 +105,7 @@ class Debouncer(Generic[_R_co]):  # noqa: UP046
                 return
 
             try:
-                if task := self.gateway.async_run_zha_job(
-                    self._job, background=self._background
-                ):
-                    await task
+                await self._call_function()
             except Exception:  # pylint: disable=broad-except
                 self.logger.exception("Unexpected exception from %s", self.function)
             finally:
@@ -168,14 +131,10 @@ class Debouncer(Generic[_R_co]):  # noqa: UP046
         if not self._execute_at_end_of_timer:
             return
         self._execute_at_end_of_timer = False
-        name = f"debouncer {self._job} finish cooldown={self.cooldown}, immediate={self.immediate}"
-        if not self._background:
-            self.gateway.async_create_task(
-                self._handle_timer_finish(), name, eager_start=True
-            )
-            return
-        self.gateway.async_create_background_task(
-            self._handle_timer_finish(), name, eager_start=True
+        self.gateway.async_create_task(
+            self._handle_timer_finish(),
+            f"debouncer {self.function} finish",
+            eager_start=True,
         )
 
     def _schedule_timer(self) -> None:
