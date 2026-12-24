@@ -680,11 +680,6 @@ class PlatformEntity(BaseEntity):
         )
 
     @property
-    def should_poll(self) -> bool:
-        """Return True if we need to poll for state changes."""
-        return False
-
-    @property
     def available(self) -> bool:
         """Return true if the device this entity belongs to is available."""
         return self.device.available

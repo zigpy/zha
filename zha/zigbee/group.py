@@ -12,12 +12,7 @@ from typing import TYPE_CHECKING, Any
 import zigpy.exceptions
 from zigpy.types.named import EUI64
 
-from zha.application.platforms import (
-    BaseEntityState,
-    EntityStateChangedEvent,
-    PlatformEntity,
-    ZclPlatformEntity,
-)
+from zha.application.platforms import BaseEntityState, PlatformEntity, ZclPlatformEntity
 from zha.const import STATE_CHANGED
 from zha.mixins import LogMixin
 
@@ -217,33 +212,12 @@ class Group(LogMixin):
         """Register a group entity."""
         if group_entity.unique_id not in self._group_entities:
             self._group_entities[group_entity.unique_id] = group_entity
-            self._entity_unsubs[group_entity.unique_id] = group_entity.on_event(
-                STATE_CHANGED,
-                self._handle_maybe_update_group_members,
-            )
         self.update_entity_subscriptions()
 
     def unregister_group_entity(self, group_entity: GroupEntity) -> None:
         """Unregister a group entity."""
         if group_entity.unique_id in self._group_entities:
             self._group_entities.pop(group_entity.unique_id)
-            self._entity_unsubs.pop(group_entity.unique_id)()
-
-    def _handle_maybe_update_group_members(
-        self, event: EntityStateChangedEvent
-    ) -> None:
-        """Handle the maybe update group members event."""
-        self.gateway.async_create_task(self._maybe_update_group_members(event))
-
-    async def _maybe_update_group_members(self, event: EntityStateChangedEvent) -> None:
-        """Update the state of the entities that make up the group if they are marked as should poll."""
-        tasks = []
-        platform_entities = self.get_platform_entities(event.platform)
-        for platform_entity in platform_entities:
-            if platform_entity.should_poll:
-                tasks.append(platform_entity.async_update())
-        if tasks:
-            await asyncio.gather(*tasks)
 
     def clear_caches(self) -> None:
         """Clear cached properties."""
@@ -258,16 +232,13 @@ class Group(LogMixin):
         re-subscribes to the current member entities.  This ensures that
         after a device reinterview (where entities are destroyed and
         recreated with the same unique_id) the group tracks the new
-        entity objects.  Group entity subscriptions are preserved.
+        entity objects.
         """
         self.clear_caches()
 
-        # Unsubscribe all existing member entity subscriptions (but keep
-        # group entity subscriptions).
-        group_entity_ids = set(self._group_entities.keys())
-        for unsub_id in list(self._entity_unsubs.keys()):
-            if unsub_id not in group_entity_ids:
-                self._entity_unsubs.pop(unsub_id)()
+        # Unsubscribe all existing member entity subscriptions.
+        while self._entity_unsubs:
+            self._entity_unsubs.popitem()[1]()
 
         # Re-subscribe to all current member entities.
         for group_entity in self._group_entities.values():
