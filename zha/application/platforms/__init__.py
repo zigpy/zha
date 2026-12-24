@@ -47,6 +47,9 @@ ENTITY_REGISTRY: dict[ClusterId | int, list[type[ZclPlatformEntity]]] = defaultd
 )
 GROUP_ENTITY_REGISTRY: list[type[GroupEntity]] = []
 
+# `frozenset()` creates a new 216-byte object on every call, entity states share this one
+EMPTY_FROZENSET: Final[frozenset[str]] = frozenset()
+
 
 class PlatformFeatureGroup(StrEnum):
     """Feature groups for platform entities."""
@@ -414,6 +417,9 @@ class BaseEntity(LogMixin, EventBase):
     @property
     def migrate_unique_ids(self) -> frozenset[str]:
         """Return the previous unique ids to migrate from, if any."""
+        if not self._migrate_unique_ids:
+            return EMPTY_FROZENSET
+
         return frozenset(self._migrate_unique_ids)
 
     @cached_property
@@ -441,8 +447,10 @@ class BaseEntity(LogMixin, EventBase):
             entity_registry_enabled_default=self.entity_registry_enabled_default,
             enabled=self.enabled,
             primary=self.primary,
-            extra_state_attribute_names=frozenset(
-                self._attr_extra_state_attribute_names or ()
+            extra_state_attribute_names=(
+                frozenset(self._attr_extra_state_attribute_names)
+                if self._attr_extra_state_attribute_names
+                else EMPTY_FROZENSET
             ),
             # Set by platform entities
             device_ieee=None,
