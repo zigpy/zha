@@ -35,6 +35,10 @@ from zha.application.platforms import (
     ZclPlatformEntity,
     register_entity,
 )
+from zha.application.platforms.cluster_configs import (
+    LEVEL_CONTROL_CLUSTER_CONFIG,
+    ON_OFF_CLUSTER_CONFIG,
+)
 from zha.application.platforms.cover.const import (
     POSITION_CLOSED,
     POSITION_OPEN,
@@ -757,49 +761,8 @@ class Shade(BaseCover, ZclPlatformEntity):
     )
 
     _server_cluster_config = {
-        OnOff.cluster_id: ClusterConfig(
-            bind=True,
-            attributes={
-                OnOff.AttributeDefs.on_off: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=0, max_interval=900, reportable_change=1
-                    ),
-                ),
-                OnOff.AttributeDefs.start_up_on_off: AttrConfig(
-                    read_on_startup=False,
-                ),
-            },
-        ),
-        LevelControl.cluster_id: ClusterConfig(
-            bind=True,
-            attributes={
-                LevelControl.AttributeDefs.current_level: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=1, max_interval=900, reportable_change=1
-                    ),
-                ),
-                LevelControl.AttributeDefs.on_off_transition_time: AttrConfig(
-                    read_on_startup=False,
-                ),
-                LevelControl.AttributeDefs.on_level: AttrConfig(
-                    read_on_startup=False,
-                ),
-                LevelControl.AttributeDefs.on_transition_time: AttrConfig(
-                    read_on_startup=False,
-                ),
-                LevelControl.AttributeDefs.off_transition_time: AttrConfig(
-                    read_on_startup=False,
-                ),
-                LevelControl.AttributeDefs.default_move_rate: AttrConfig(
-                    read_on_startup=False,
-                ),
-                LevelControl.AttributeDefs.start_up_current_level: AttrConfig(
-                    read_on_startup=False,
-                ),
-            },
-        ),
+        OnOff.cluster_id: ON_OFF_CLUSTER_CONFIG,
+        LevelControl.cluster_id: LEVEL_CONTROL_CLUSTER_CONFIG,
         ShadeCluster.cluster_id: ClusterConfig(bind=True),
     }
 

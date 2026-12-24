@@ -13,7 +13,6 @@ import itertools
 import logging
 from typing import TYPE_CHECKING, Any
 
-from zigpy.zcl import ReportingConfig
 from zigpy.zcl.clusters.general import Identify, LevelControl, OnOff
 from zigpy.zcl.clusters.lighting import Color, ColorCapabilities, Options
 from zigpy.zcl.foundation import Status
@@ -22,17 +21,20 @@ from zha.application import Platform
 from zha.application.helpers import safe_read
 from zha.application.platforms import (
     DEFAULT_UPDATE_GROUP_FROM_CHILD_DELAY,
-    AttrConfig,
     AttributeEvent,
     BaseEntity,
     BaseEntityState,
-    ClusterConfig,
     ClusterMatch,
     GroupEntity,
     PlatformFeatureGroup,
     ZclPlatformEntity,
     register_entity,
     register_group_entity,
+)
+from zha.application.platforms.cluster_configs import (
+    COLOR_CLUSTER_CONFIG,
+    LEVEL_CONTROL_CLUSTER_CONFIG,
+    ON_OFF_CLUSTER_CONFIG,
 )
 from zha.application.platforms.helpers import (
     find_state_attributes,
@@ -887,93 +889,9 @@ class Light(BaseSharedLight, ZclPlatformEntity):
     )
 
     _server_cluster_config = {
-        OnOff.cluster_id: ClusterConfig(
-            bind=True,
-            attributes={
-                OnOff.AttributeDefs.on_off: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=0, max_interval=900, reportable_change=1
-                    ),
-                ),
-                OnOff.AttributeDefs.start_up_on_off: AttrConfig(
-                    read_on_startup=False,
-                ),
-            },
-        ),
-        LevelControl.cluster_id: ClusterConfig(
-            bind=True,
-            attributes={
-                LevelControl.AttributeDefs.current_level: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=1, max_interval=900, reportable_change=1
-                    ),
-                ),
-                LevelControl.AttributeDefs.on_off_transition_time: AttrConfig(
-                    read_on_startup=False,
-                ),
-                LevelControl.AttributeDefs.on_level: AttrConfig(
-                    read_on_startup=False,
-                ),
-                LevelControl.AttributeDefs.on_transition_time: AttrConfig(
-                    read_on_startup=False,
-                ),
-                LevelControl.AttributeDefs.off_transition_time: AttrConfig(
-                    read_on_startup=False,
-                ),
-                LevelControl.AttributeDefs.default_move_rate: AttrConfig(
-                    read_on_startup=False,
-                ),
-                LevelControl.AttributeDefs.start_up_current_level: AttrConfig(
-                    read_on_startup=False,
-                ),
-            },
-        ),
-        Color.cluster_id: ClusterConfig(
-            bind=True,
-            attributes={
-                Color.AttributeDefs.current_x: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=30, max_interval=900, reportable_change=1
-                    ),
-                ),
-                Color.AttributeDefs.current_y: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=30, max_interval=900, reportable_change=1
-                    ),
-                ),
-                Color.AttributeDefs.color_temperature: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=30, max_interval=900, reportable_change=1
-                    ),
-                ),
-                Color.AttributeDefs.color_mode: AttrConfig(
-                    read_on_startup=True,
-                ),
-                Color.AttributeDefs.color_temp_physical_min: AttrConfig(
-                    read_on_startup=False,
-                ),
-                Color.AttributeDefs.color_temp_physical_max: AttrConfig(
-                    read_on_startup=False,
-                ),
-                Color.AttributeDefs.color_capabilities: AttrConfig(
-                    read_on_startup=False,
-                ),
-                Color.AttributeDefs.color_loop_active: AttrConfig(
-                    read_on_startup=True,
-                ),
-                Color.AttributeDefs.start_up_color_temperature: AttrConfig(
-                    read_on_startup=False,
-                ),
-                Color.AttributeDefs.options: AttrConfig(
-                    read_on_startup=False,
-                ),
-            },
-        ),
+        OnOff.cluster_id: ON_OFF_CLUSTER_CONFIG,
+        LevelControl.cluster_id: LEVEL_CONTROL_CLUSTER_CONFIG,
+        Color.cluster_id: COLOR_CLUSTER_CONFIG,
     }
 
     def __init__(

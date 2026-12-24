@@ -33,6 +33,7 @@ from zha.application.platforms.binary_sensor.const import (
     IAS_ZONE_CLASS_MAPPING,
     BinarySensorDeviceClass,
 )
+from zha.application.platforms.cluster_configs import OCCUPANCY_SENSING_CLUSTER_CONFIG
 from zha.application.platforms.const import (
     SMARTTHINGS_ACCELERATION_CLUSTER,
     TUYA_MANUFACTURER_CLUSTER,
@@ -215,23 +216,7 @@ class Occupancy(BinarySensor):
     )
 
     _server_cluster_config = {
-        OccupancySensing.cluster_id: ClusterConfig(
-            bind=True,
-            attributes={
-                OccupancySensing.AttributeDefs.occupancy: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=0, max_interval=900, reportable_change=1
-                    ),
-                ),
-                OccupancySensing.AttributeDefs.pir_o_to_u_delay: AttrConfig(
-                    read_on_startup=False,
-                ),
-                OccupancySensing.AttributeDefs.pir_u_to_o_delay: AttrConfig(
-                    read_on_startup=False,
-                ),
-            },
-        ),
+        OccupancySensing.cluster_id: OCCUPANCY_SENSING_CLUSTER_CONFIG,
     }
 
 
