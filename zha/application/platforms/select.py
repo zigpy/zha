@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+import dataclasses
 from dataclasses import dataclass
 from enum import Enum
 import logging
 from typing import TYPE_CHECKING, Any, cast
 
 from zigpy import types
-from zigpy.zcl import ReportingConfig
 from zigpy.zcl.clusters.general import LevelControl, OnOff
 from zigpy.zcl.clusters.hvac import Thermostat, UserInterface
 from zigpy.zcl.clusters.measurement import OccupancySensing
@@ -33,6 +33,12 @@ from zha.application.platforms import (
     EntityCategory,
     ZclPlatformEntity,
     register_entity,
+)
+from zha.application.platforms.cluster_configs import (
+    LEVEL_CONTROL_CLUSTER_CONFIG,
+    OCCUPANCY_SENSING_CLUSTER_CONFIG,
+    ON_OFF_CLUSTER_CONFIG,
+    THERMOSTAT_CLUSTER_CONFIG,
 )
 from zha.application.platforms.const import (
     SINOPE_MANUFACTURER_CLUSTER,
@@ -341,20 +347,7 @@ class StartupOnOffSelectEntity(ZCLEnumSelectEntity):
     )
 
     _server_cluster_config = {
-        OnOff.cluster_id: ClusterConfig(
-            bind=True,
-            attributes={
-                OnOff.AttributeDefs.on_off: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=0, max_interval=900, reportable_change=1
-                    ),
-                ),
-                OnOff.AttributeDefs.start_up_on_off: AttrConfig(
-                    read_on_startup=False,
-                ),
-            },
-        ),
+        OnOff.cluster_id: ON_OFF_CLUSTER_CONFIG,
     }
 
 
@@ -512,21 +505,10 @@ class HueV1MotionSensitivity(ZCLEnumSelectEntity):
     )
 
     _server_cluster_config = {
-        OccupancySensing.cluster_id: ClusterConfig(
-            bind=True,
+        OccupancySensing.cluster_id: dataclasses.replace(
+            OCCUPANCY_SENSING_CLUSTER_CONFIG,
             attributes={
-                OccupancySensing.AttributeDefs.occupancy: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=0, max_interval=900, reportable_change=1
-                    ),
-                ),
-                OccupancySensing.AttributeDefs.pir_o_to_u_delay: AttrConfig(
-                    read_on_startup=False,
-                ),
-                OccupancySensing.AttributeDefs.pir_u_to_o_delay: AttrConfig(
-                    read_on_startup=False,
-                ),
+                **OCCUPANCY_SENSING_CLUSTER_CONFIG.attributes,
                 "sensitivity": AttrConfig(read_on_startup=False),
             },
         ),
@@ -809,111 +791,10 @@ class DanfossExerciseDayOfTheWeek(ZCLEnumSelectEntity):
     )
 
     _server_cluster_config = {
-        Thermostat.cluster_id: ClusterConfig(
-            bind=True,
+        Thermostat.cluster_id: dataclasses.replace(
+            THERMOSTAT_CLUSTER_CONFIG,
             attributes={
-                Thermostat.AttributeDefs.local_temperature: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=30, max_interval=900, reportable_change=25
-                    ),
-                ),
-                Thermostat.AttributeDefs.occupied_cooling_setpoint: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=30, max_interval=900, reportable_change=25
-                    ),
-                ),
-                Thermostat.AttributeDefs.occupied_heating_setpoint: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=30, max_interval=900, reportable_change=25
-                    ),
-                ),
-                Thermostat.AttributeDefs.unoccupied_cooling_setpoint: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=30, max_interval=900, reportable_change=25
-                    ),
-                ),
-                Thermostat.AttributeDefs.unoccupied_heating_setpoint: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=30, max_interval=900, reportable_change=25
-                    ),
-                ),
-                Thermostat.AttributeDefs.running_mode: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=30, max_interval=900, reportable_change=1
-                    ),
-                ),
-                Thermostat.AttributeDefs.running_state: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=30, max_interval=900, reportable_change=1
-                    ),
-                ),
-                Thermostat.AttributeDefs.system_mode: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=30, max_interval=900, reportable_change=1
-                    ),
-                ),
-                Thermostat.AttributeDefs.occupancy: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=30, max_interval=900, reportable_change=1
-                    ),
-                ),
-                Thermostat.AttributeDefs.pi_cooling_demand: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=30, max_interval=900, reportable_change=5
-                    ),
-                ),
-                Thermostat.AttributeDefs.pi_heating_demand: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=30, max_interval=900, reportable_change=5
-                    ),
-                ),
-                Thermostat.AttributeDefs.abs_min_heat_setpoint_limit: AttrConfig(
-                    read_on_startup=False,
-                ),
-                Thermostat.AttributeDefs.abs_max_heat_setpoint_limit: AttrConfig(
-                    read_on_startup=False,
-                ),
-                Thermostat.AttributeDefs.abs_min_cool_setpoint_limit: AttrConfig(
-                    read_on_startup=False,
-                ),
-                Thermostat.AttributeDefs.abs_max_cool_setpoint_limit: AttrConfig(
-                    read_on_startup=False,
-                ),
-                Thermostat.AttributeDefs.ctrl_sequence_of_oper: AttrConfig(
-                    read_on_startup=True,
-                ),
-                Thermostat.AttributeDefs.max_cool_setpoint_limit: AttrConfig(
-                    read_on_startup=False,
-                ),
-                Thermostat.AttributeDefs.max_heat_setpoint_limit: AttrConfig(
-                    read_on_startup=False,
-                ),
-                Thermostat.AttributeDefs.min_cool_setpoint_limit: AttrConfig(
-                    read_on_startup=False,
-                ),
-                Thermostat.AttributeDefs.min_heat_setpoint_limit: AttrConfig(
-                    read_on_startup=False,
-                ),
-                Thermostat.AttributeDefs.local_temperature_calibration: AttrConfig(
-                    read_on_startup=False,
-                ),
-                Thermostat.AttributeDefs.setpoint_change_source: AttrConfig(
-                    read_on_startup=False,
-                ),
-                Thermostat.AttributeDefs.setpoint_change_source_timestamp: AttrConfig(
-                    read_on_startup=False,
-                ),
+                **THERMOSTAT_CLUSTER_CONFIG.attributes,
                 "exercise_day_of_week": AttrConfig(read_on_startup=False),
             },
         ),
@@ -1126,33 +1007,10 @@ class BegaColorTemperatureChannelSelect(ZCLEnumSelectEntity):
     )
 
     _server_cluster_config = {
-        LevelControl.cluster_id: ClusterConfig(
-            bind=True,
+        LevelControl.cluster_id: dataclasses.replace(
+            LEVEL_CONTROL_CLUSTER_CONFIG,
             attributes={
-                LevelControl.AttributeDefs.current_level: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=1, max_interval=900, reportable_change=1
-                    ),
-                ),
-                LevelControl.AttributeDefs.on_off_transition_time: AttrConfig(
-                    read_on_startup=False,
-                ),
-                LevelControl.AttributeDefs.on_level: AttrConfig(
-                    read_on_startup=False,
-                ),
-                LevelControl.AttributeDefs.on_transition_time: AttrConfig(
-                    read_on_startup=False,
-                ),
-                LevelControl.AttributeDefs.off_transition_time: AttrConfig(
-                    read_on_startup=False,
-                ),
-                LevelControl.AttributeDefs.default_move_rate: AttrConfig(
-                    read_on_startup=False,
-                ),
-                LevelControl.AttributeDefs.start_up_current_level: AttrConfig(
-                    read_on_startup=False,
-                ),
+                **LEVEL_CONTROL_CLUSTER_CONFIG.attributes,
                 "switchable_white": AttrConfig(read_on_startup=False),
                 "switchable_color_temperature_1": AttrConfig(read_on_startup=False),
                 "switchable_color_temperature_2": AttrConfig(read_on_startup=False),

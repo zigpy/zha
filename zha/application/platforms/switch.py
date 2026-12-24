@@ -32,6 +32,7 @@ from zha.application.platforms import (
     register_entity,
     register_group_entity,
 )
+from zha.application.platforms.cluster_configs import ON_OFF_CLUSTER_CONFIG
 from zha.application.platforms.const import (
     SINOPE_MANUFACTURER_CLUSTER,
     TUYA_MANUFACTURER_CLUSTER,
@@ -111,20 +112,7 @@ class Switch(ZclPlatformEntity, BaseSwitch):  # type: ignore[misc]
     )
 
     _server_cluster_config = {
-        OnOff.cluster_id: ClusterConfig(
-            bind=True,
-            attributes={
-                OnOff.AttributeDefs.on_off: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=0, max_interval=900, reportable_change=1
-                    ),
-                ),
-                OnOff.AttributeDefs.start_up_on_off: AttrConfig(
-                    read_on_startup=False,
-                ),
-            },
-        ),
+        OnOff.cluster_id: ON_OFF_CLUSTER_CONFIG,
     }
 
     def __init__(
