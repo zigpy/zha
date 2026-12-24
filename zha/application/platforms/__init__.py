@@ -417,10 +417,7 @@ class BaseEntity(LogMixin, EventBase):
     @property
     def migrate_unique_ids(self) -> frozenset[str]:
         """Return the previous unique ids to migrate from, if any."""
-        if not self._migrate_unique_ids:
-            return EMPTY_FROZENSET
-
-        return frozenset(self._migrate_unique_ids)
+        return frozenset(self._migrate_unique_ids) or EMPTY_FROZENSET
 
     @cached_property
     def identifiers(self) -> BaseIdentifiers:
@@ -448,9 +445,8 @@ class BaseEntity(LogMixin, EventBase):
             enabled=self.enabled,
             primary=self.primary,
             extra_state_attribute_names=(
-                frozenset(self._attr_extra_state_attribute_names)
-                if self._attr_extra_state_attribute_names
-                else EMPTY_FROZENSET
+                frozenset(self._attr_extra_state_attribute_names or ())
+                or EMPTY_FROZENSET
             ),
             # Set by platform entities
             device_ieee=None,
