@@ -1267,3 +1267,21 @@ async def test_cover_state_restore_timer_cancellation_on_remove(
 
     # remove entity
     await entity.on_remove()
+
+
+async def test_cover_stop_while_moving(zha_gateway: Gateway) -> None:
+    """Stopping a moving cover ends the movement state at once."""
+    zha_device, _ = await device_cover_mock(
+        zha_gateway,
+        current_position_lift_percentage=50,
+        current_position_tilt_percentage=None,
+        window_covering_type=WCT.Rollershade,
+    )
+    entity = get_entity(zha_device, platform=Platform.COVER)
+
+    with patch("zigpy.zcl.Cluster.request", return_value=[0x0, zcl_f.Status.SUCCESS]):
+        await entity.async_close_cover()
+        assert _cover_state(entity) == CoverState.CLOSING
+
+        await entity.async_stop_cover()
+        assert _cover_state(entity) == CoverState.OPEN

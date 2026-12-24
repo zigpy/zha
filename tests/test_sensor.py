@@ -2446,3 +2446,69 @@ async def test_em_poller_skips_fallback_multiplier_and_divisor_attributes(
     }
     assert polled
     assert not {attr for attr in polled if "multiplier" in attr or "divisor" in attr}
+
+
+@pytest.mark.parametrize(
+    ("heating_demand", "cooling_demand", "system_mode", "expected"),
+    [
+        (20, 0, hvac.Thermostat.SystemMode.Auto, "heating"),
+        (0, 20, hvac.Thermostat.SystemMode.Auto, "cooling"),
+        (0, 0, hvac.Thermostat.SystemMode.Auto, "idle"),
+        (0, 0, hvac.Thermostat.SystemMode.Off, "off"),
+    ],
+)
+async def test_hvac_action_from_pi_demand(
+    zha_gateway: Gateway,
+    heating_demand: int,
+    cooling_demand: int,
+    system_mode: hvac.Thermostat.SystemMode,
+    expected: str,
+) -> None:
+    """Test the HVAC action of a thermostat reporting its PI demands."""
+    zigpy_device = create_mock_zigpy_device(
+        zha_gateway,
+        {
+            1: {
+                SIG_EP_INPUT: [general.Basic.cluster_id, hvac.Thermostat.cluster_id],
+                SIG_EP_OUTPUT: [],
+                SIG_EP_TYPE: zigpy.profiles.zha.DeviceType.THERMOSTAT,
+                SIG_EP_PROFILE: zigpy.profiles.zha.PROFILE_ID,
+            }
+        },
+    )
+    zigpy_device.endpoints[1].thermostat.PLUGGED_ATTR_READS = {
+        "pi_heating_demand": heating_demand,
+        "pi_cooling_demand": cooling_demand,
+        "system_mode": system_mode,
+    }
+    zha_device = await join_zigpy_device(zha_gateway, zigpy_device)
+    entity = get_entity(
+        zha_device,
+        platform=Platform.SENSOR,
+        exact_entity_type=sensor.ThermostatHVACAction,
+    )
+
+    assert entity.state.native_value == expected
+
+
+async def test_electrical_measurement_power_scaling_fallback(
+    zha_gateway: Gateway,
+) -> None:
+    """Test the power scaling attributes apply without the AC power ones."""
+    zigpy_device = elec_measurement_zigpy_device_mock(zha_gateway)
+    cluster = zigpy_device.endpoints[1].electrical_measurement
+    cluster.PLUGGED_ATTR_READS = {
+        "active_power": 100,
+        "power_multiplier": 3,
+        "power_divisor": 10,
+    }
+    cluster.add_unsupported_attribute("ac_power_multiplier")
+    cluster.add_unsupported_attribute("ac_power_divisor")
+    zha_device = await join_zigpy_device(zha_gateway, zigpy_device)
+    entity = get_entity(
+        zha_device,
+        platform=Platform.SENSOR,
+        exact_entity_type=sensor.ElectricalMeasurementActivePower,
+    )
+
+    assert_state(entity, 30.0, "W")

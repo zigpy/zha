@@ -2,6 +2,7 @@
 
 import asyncio
 from contextlib import suppress
+import time
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, PropertyMock, call, patch
 import zoneinfo
@@ -743,6 +744,75 @@ async def test_remove_device_cleans_up_group_membership(
     assert device_light_1.ieee not in zha_gateway.devices
 
 
+async def test_mains_startup_polling_selects_online_devices(
+    zha_gateway: Gateway,
+) -> None:
+    """Only online mains devices are polled at startup, recently seen ones first."""
+    options = zha_gateway.config.config.device_options
+    now = time.time()
+    polled = []
+
+    async def add_device(name: str, age: float, *, mains: bool = True) -> Device:
+        zigpy_device = create_mock_zigpy_device(
+            zha_gateway,
+            ZIGPY_DEVICE_BASIC,
+            ieee=f"11:22:33:44:55:66:77:{len(zha_gateway.devices):02x}",
+            node_descriptor=zdo_t.NodeDescriptor(
+                logical_type=zdo_t.LogicalType.Router,
+                mac_capability_flags=(
+                    zdo_t.NodeDescriptor.MACCapabilityFlags.MainsPowered if mains else 0
+                ),
+            ),
+        )
+        zha_device = await join_zigpy_device(zha_gateway, zigpy_device)
+        zigpy_device.last_seen = now - age
+
+        async def initialize(from_cache: bool) -> None:
+            if from_cache:
+                return
+
+            app = zha_gateway.application_controller
+            polled.append((name, app._packet_priority_var.get()))
+
+        zha_device.async_initialize = initialize
+        return zha_device
+
+    mains = await add_device("older", options.consider_unavailable_mains - 60)
+    await add_device("offline", options.consider_unavailable_mains + 60)
+    await add_device("recent", 60)
+    battery = await add_device("battery", 60, mains=False)
+
+    assert mains.consider_unavailable_time == options.consider_unavailable_mains
+    assert battery.consider_unavailable_time == options.consider_unavailable_battery
+
+    zha_gateway.coordinator_zha_device.async_initialize = AsyncMock()
+    await zha_gateway.async_initialize_devices_and_entities()
+    await zha_gateway.async_block_till_done(wait_background_tasks=True)
+
+    assert polled == [
+        ("recent", zigpy.types.PacketPriority.LOW),
+        ("older", zigpy.types.PacketPriority.LOW),
+    ]
+
+
+async def test_rejoining_device_is_configured_again(zha_gateway: Gateway) -> None:
+    """A known device that joins again may have been reset: bind and configure it."""
+    zha_device = await device_light_1_mock(zha_gateway)
+    cluster = zha_device.device.endpoints[1].on_off
+    cluster.bind.reset_mock()
+    cluster.configure_reporting_multiple.reset_mock()
+
+    zha_gateway.device_left(zha_device.device)
+    assert not zha_device.on_network
+
+    zha_gateway.device_initialized(zha_device.device)
+    await zha_gateway.async_block_till_done()
+
+    assert cluster.bind.await_count == 1
+    assert cluster.configure_reporting_multiple.await_count == 1
+    assert zha_device.on_network
+
+
 @pytest.mark.parametrize("radio_concurrency", [1, 2, 8])
 async def test_startup_concurrency_limit(
     radio_concurrency: int,
@@ -1467,6 +1537,56 @@ async def test_gateway_handle_message(
 
     assert zha_dev_basic.available is True
     assert zha_dev_basic.on_network is True
+
+
+async def test_zigpy_events_reach_gateway(zha_gateway: Gateway) -> None:
+    """Test that the gateway handles the events zigpy emits, by the names it uses."""
+    app = zha_gateway.application_controller
+    zigpy_dev = create_mock_zigpy_device(zha_gateway, ZIGPY_DEVICE_BASIC)
+    events: list[str] = []
+    zha_gateway.on_all_events(lambda event: events.append(event.event))
+
+    # Interviewing the device is up to zigpy
+    with patch("zigpy.device.ZigbeeDevice.schedule_initialize"):
+        app.handle_join(nwk=zigpy_dev.nwk, ieee=zigpy_dev.ieee, parent_nwk=0x0000)
+
+    assert events == ["device_joined"]
+    events.clear()
+
+    app.device_initialized(zigpy_dev)
+    await zha_gateway.async_block_till_done()
+    # The device is announced once configured, and again once initialized
+    assert events == [
+        "raw_device_initialized",
+        "device_fully_initialized",
+        "device_fully_initialized",
+    ]
+    events.clear()
+
+    zha_dev = zha_gateway.get_device(zigpy_dev.ieee)
+    assert zha_dev.available is True
+
+    app.handle_leave(nwk=zigpy_dev.nwk, ieee=zigpy_dev.ieee)
+    assert events == ["device_left"]
+    assert zha_dev.available is False
+
+    # A message from the device makes it available again
+    app.packet_received(
+        zigpy.types.ZigbeePacket(
+            src=zigpy.types.AddrModeAddress(
+                addr_mode=zigpy.types.AddrMode.NWK, address=zigpy_dev.nwk
+            ),
+            src_ep=1,
+            dst=zigpy.types.AddrModeAddress(
+                addr_mode=zigpy.types.AddrMode.NWK, address=0x0000
+            ),
+            dst_ep=1,
+            profile_id=zha.PROFILE_ID,
+            cluster_id=general.Basic.cluster_id,
+            data=zigpy.types.SerializableBytes(b"\x18\x01\x0a\x00\x00\x20\x03"),
+        )
+    )
+    assert zha_dev.available is True
 
 
 def test_radio_type():

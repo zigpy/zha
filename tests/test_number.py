@@ -756,3 +756,40 @@ async def test_number_engineering_units(
     entity: PlatformEntity = get_entity(zha_device, platform=Platform.NUMBER)
 
     assert entity.state.native_unit_of_measurement == unit
+
+
+@pytest.mark.parametrize(
+    ("value", "raw_value"), [(0.3, 3), (1.1, 11), (2.3, 23), (-0.6, -6), (-2.3, -23)]
+)
+async def test_number_scaled_value_is_rounded(
+    zha_gateway: Gateway, value: float, raw_value: int
+) -> None:
+    """Test a value is written as the nearest raw value, not a truncated one."""
+    zigpy_device = create_mock_zigpy_device(
+        zha_gateway,
+        {
+            1: {
+                SIG_EP_INPUT: [general.Basic.cluster_id, hvac.Thermostat.cluster_id],
+                SIG_EP_OUTPUT: [],
+                SIG_EP_TYPE: zha.DeviceType.THERMOSTAT,
+                SIG_EP_PROFILE: zha.PROFILE_ID,
+            }
+        },
+    )
+    cluster = zigpy_device.endpoints[1].thermostat
+    cluster.PLUGGED_ATTR_READS = {"local_temperature_calibration": 0}
+    update_attribute_cache(cluster)
+    zha_device = await join_zigpy_device(zha_gateway, zigpy_device)
+    entity = get_entity(
+        zha_device,
+        platform=Platform.NUMBER,
+        qualifier="local_temperature_calibration",
+    )
+    cluster.write_attributes.reset_mock()
+
+    await entity.async_set_native_value(value)
+
+    assert cluster.write_attributes.mock_calls == [
+        call({"local_temperature_calibration": raw_value}, manufacturer=UNDEFINED)
+    ]
+    assert entity.state.native_value == pytest.approx(value)
