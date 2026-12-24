@@ -355,7 +355,6 @@ class StartupOnOffSelectEntity(ZCLEnumSelectEntity):
     _attribute_name = "start_up_on_off"
     _enum = OnOff.StartUpOnOff
     _attr_translation_key: str = "start_up_on_off"
-    _cluster_id = OnOff.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({OnOff.cluster_id}),
@@ -395,7 +394,6 @@ class TuyaPowerOnStateSelectEntity(ZCLEnumSelectEntity):
     _attribute_name = "power_on_state"
     _enum = TuyaPowerOnState
     _attr_translation_key: str = "power_on_state"
-    _cluster_id = OnOff.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({OnOff.cluster_id}),
@@ -419,7 +417,6 @@ class TuyaManufacturerPowerOnStateSelectEntity(ZCLEnumSelectEntity):
     _attribute_name = "power_on_state"
     _enum = TuyaPowerOnState
     _attr_translation_key: str = "power_on_state"
-    _cluster_id = TUYA_MANUFACTURER_CLUSTER
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({TUYA_MANUFACTURER_CLUSTER}),
@@ -443,7 +440,6 @@ class TuyaBacklightModeSelectEntity(ZCLEnumSelectEntity):
     _attribute_name = "backlight_mode"
     _enum = TuyaBacklightMode
     _attr_translation_key: str = "backlight_mode"
-    _cluster_id = OnOff.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({OnOff.cluster_id}),
@@ -476,7 +472,6 @@ class MoesBacklightModeSelectEntity(ZCLEnumSelectEntity):
     _attribute_name = "backlight_mode"
     _enum = MoesBacklightMode
     _attr_translation_key: str = "backlight_mode"
-    _cluster_id = TUYA_MANUFACTURER_CLUSTER
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({TUYA_MANUFACTURER_CLUSTER}),
@@ -500,7 +495,6 @@ class AqaraMotionSensitivity(ZCLEnumSelectEntity):
     _attribute_name = "motion_sensitivity"
     _enum = AqaraMotionSensitivities
     _attr_translation_key: str = "motion_sensitivity"
-    _cluster_id = AQARA_OPPLE_CLUSTER
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({AQARA_OPPLE_CLUSTER}),
@@ -524,7 +518,6 @@ class HueV1MotionSensitivity(ZCLEnumSelectEntity):
     _attribute_name = "sensitivity"
     _enum = HueV1MotionSensitivities
     _attr_translation_key: str = "motion_sensitivity"
-    _cluster_id = OccupancySensing.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({OccupancySensing.cluster_id}),
@@ -572,7 +565,6 @@ class HueV2MotionSensitivity(ZCLEnumSelectEntity):
     _attribute_name = "sensitivity"
     _enum = HueV2MotionSensitivities
     _attr_translation_key: str = "motion_sensitivity"
-    _cluster_id = OccupancySensing.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({OccupancySensing.cluster_id}),
@@ -604,7 +596,6 @@ class AqaraMonitoringMode(ZCLEnumSelectEntity):
     _attribute_name = "monitoring_mode"
     _enum = AqaraMonitoringModess
     _attr_translation_key: str = "monitoring_mode"
-    _cluster_id = AQARA_OPPLE_CLUSTER
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({AQARA_OPPLE_CLUSTER}),
@@ -628,7 +619,6 @@ class AqaraApproachDistance(ZCLEnumSelectEntity):
     _attribute_name = "approach_distance"
     _enum = AqaraApproachDistances
     _attr_translation_key: str = "approach_distance"
-    _cluster_id = AQARA_OPPLE_CLUSTER
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({AQARA_OPPLE_CLUSTER}),
@@ -644,7 +634,6 @@ class AqaraMagnetAC01DetectionDistance(ZCLEnumSelectEntity):
     _attribute_name = "detection_distance"
     _enum = MagnetAC01OppleCluster.DetectionDistance
     _attr_translation_key: str = "detection_distance"
-    _cluster_id = MagnetAC01OppleCluster.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({MagnetAC01OppleCluster.cluster_id}),
@@ -660,7 +649,6 @@ class AqaraT2RelaySwitchMode(ZCLEnumSelectEntity):
     _attribute_name = "switch_mode"
     _enum = T2RelayOppleCluster.SwitchMode
     _attr_translation_key: str = "switch_mode"
-    _cluster_id = T2RelayOppleCluster.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({T2RelayOppleCluster.cluster_id}),
@@ -676,7 +664,6 @@ class AqaraT2RelaySwitchType(ZCLEnumSelectEntity):
     _attribute_name = "switch_type"
     _enum = T2RelayOppleCluster.SwitchType
     _attr_translation_key: str = "switch_type"
-    _cluster_id = T2RelayOppleCluster.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({T2RelayOppleCluster.cluster_id}),
@@ -692,7 +679,6 @@ class AqaraT2RelayStartupOnOff(ZCLEnumSelectEntity):
     _attribute_name = "startup_on_off"
     _enum = T2RelayOppleCluster.StartupOnOff
     _attr_translation_key: str = "start_up_on_off"
-    _cluster_id = T2RelayOppleCluster.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({T2RelayOppleCluster.cluster_id}),
@@ -708,7 +694,6 @@ class AqaraT2RelayDecoupledMode(ZCLEnumSelectEntity):
     _attribute_name = "decoupled_mode"
     _enum = T2RelayOppleCluster.DecoupledMode
     _attr_translation_key: str = "decoupled_mode"
-    _cluster_id = T2RelayOppleCluster.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({T2RelayOppleCluster.cluster_id}),
@@ -732,7 +717,6 @@ class AqaraThermostatPreset(ZCLEnumSelectEntity):
     _attribute_name = "preset"
     _enum = AqaraThermostatPresetMode
     _attr_translation_key: str = "preset"
-    _cluster_id = AQARA_OPPLE_CLUSTER
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({AQARA_OPPLE_CLUSTER}),
@@ -756,7 +740,6 @@ class SonoffPresenceDetectionSensitivity(ZCLEnumSelectEntity):
     _attribute_name = "ultrasonic_u_to_o_threshold"
     _enum = SonoffPresenceDetectionSensitivityEnum
     _attr_translation_key: str = "detection_sensitivity"
-    _cluster_id = OccupancySensing.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({OccupancySensing.cluster_id}),
@@ -796,7 +779,6 @@ class KeypadLockout(ZCLEnumSelectEntity):
     _attribute_name: str = "keypad_lockout"
     _enum = KeypadLockoutEnum
     _attr_translation_key: str = "keypad_lockout"
-    _cluster_id = UserInterface.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({UserInterface.cluster_id}),
@@ -822,7 +804,6 @@ class DanfossExerciseDayOfTheWeek(ZCLEnumSelectEntity):
     _attribute_name = "exercise_day_of_week"
     _attr_translation_key: str = "exercise_day_of_week"
     _enum = DanfossExerciseDayOfTheWeekEnum
-    _cluster_id = Thermostat.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({Thermostat.cluster_id}),
@@ -960,7 +941,6 @@ class DanfossOrientation(ZCLEnumSelectEntity):
     _attribute_name = "orientation"
     _attr_translation_key: str = "valve_orientation"
     _enum = DanfossOrientationEnum
-    _cluster_id = Thermostat.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({Thermostat.cluster_id}),
@@ -982,7 +962,6 @@ class DanfossAdaptationRunControl(ZCLEnumSelectEntity):
     _attribute_name = "adaptation_run_control"
     _attr_translation_key: str = "adaptation_run_command"
     _enum = DanfossAdaptationRunControlEnum
-    _cluster_id = Thermostat.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({Thermostat.cluster_id}),
@@ -1029,7 +1008,6 @@ class DanfossControlAlgorithmScaleFactor(ZCLEnumSelectEntity):
     _attribute_name = "control_algorithm_scale_factor"
     _attr_translation_key: str = "setpoint_response_time"
     _enum = DanfossControlAlgorithmScaleFactorEnum
-    _cluster_id = Thermostat.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({Thermostat.cluster_id}),
@@ -1053,7 +1031,6 @@ class DanfossViewingDirection(ZCLEnumSelectEntity):
     _attribute_name = "viewing_direction"
     _attr_translation_key: str = "viewing_direction"
     _enum = DanfossViewingDirectionEnum
-    _cluster_id = UserInterface.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({UserInterface.cluster_id}),
@@ -1100,7 +1077,6 @@ class SinopeLightLEDOffColorSelect(ZCLEnumSelectEntity):
     _attribute_name = "off_led_color"
     _attr_translation_key: str = "off_led_color"
     _enum = SinopeLightLedColors
-    _cluster_id = SINOPE_MANUFACTURER_CLUSTER
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({SINOPE_MANUFACTURER_CLUSTER}),
@@ -1116,7 +1092,6 @@ class SinopeLightLEDOnColorSelect(ZCLEnumSelectEntity):
     _attribute_name = "on_led_color"
     _attr_translation_key: str = "on_led_color"
     _enum = SinopeLightLedColors
-    _cluster_id = SINOPE_MANUFACTURER_CLUSTER
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({SINOPE_MANUFACTURER_CLUSTER}),
@@ -1139,7 +1114,6 @@ class BegaColorTemperatureChannelSelect(ZCLEnumSelectEntity):
     _attribute_name = "switchable_white"
     _enum = BegaColorTemperatureChannel
     _attr_translation_key: str = "color_temperature_channel"
-    _cluster_id = LevelControl.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({LevelControl.cluster_id}),
