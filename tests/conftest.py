@@ -3,10 +3,13 @@
 import asyncio
 from collections.abc import AsyncGenerator, Generator
 from contextlib import contextmanager
+import functools
+import gc
 import logging
 import os
 import reprlib
 import threading
+import time
 from types import TracebackType
 from unittest.mock import patch
 
@@ -278,6 +281,10 @@ def caplog_fixture(caplog: pytest.LogCaptureFixture) -> pytest.LogCaptureFixture
     return caplog
 
 
+# Loading the quirks walks all quirk modules again, which only the first gateway needs
+setup_quirks = functools.cache(zhaquirks.setup)
+
+
 def make_zha_data() -> ZHAData:
     """Create ZHA data."""
     return ZHAData(
@@ -297,7 +304,7 @@ def make_zha_data() -> ZHAData:
             ),
             quirks_configuration=QuirksConfiguration(
                 enabled=True,
-                setup_function=zhaquirks.setup,
+                setup_function=setup_quirks,
                 uninitialized_packet_handler=(
                     zhaquirks.legacy.handle_message_from_uninitialized_sender
                 ),
@@ -372,16 +379,15 @@ def globally_load_quirks():
     independently, bugs can emerge that will show up only when more of the test suite is
     run.
     """
+    setup_quirks(None)
 
-    import zhaquirks  # pylint: disable=import-outside-toplevel  # noqa: PLC0415
-
-    zhaquirks.setup()
-
-    yield
+    # The quirks live for the whole run, don't walk them in every garbage collection
+    gc.collect()
+    gc.freeze()
 
 
 def pytest_collection_modifyitems(config, items):
     """Add the looptime marker to all tests except the test_async.py file."""
     for item in items:
         if "test_async_.py" not in item.nodeid:
-            item.add_marker(pytest.mark.looptime)
+            item.add_marker(pytest.mark.looptime(start=time.monotonic))
