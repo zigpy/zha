@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 import contextlib
+import dataclasses
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 import enum
@@ -1006,6 +1007,39 @@ class ElectricalMeasurementReportingDevice(VirtualEntity):
     )
 
 
+_EM_CACHED = AttrConfig(read_on_startup=False)
+_EM_MEASUREMENT = AttrConfig(
+    read_on_startup=True,
+    reporting=ReportingConfig(min_interval=5, max_interval=900, reportable_change=1),
+)
+_EM_SCALING = AttrConfig(
+    read_on_startup=True,
+    reporting=ReportingConfig(min_interval=0, max_interval=900, reportable_change=1),
+)
+_EM_SCALING_CACHED = dataclasses.replace(_EM_SCALING, read_on_startup=False)
+_EM_AC_POWER_SCALING: dict[foundation.ZCLAttributeDef | str, AttrConfig] = {
+    ElectricalMeasurement.AttributeDefs.ac_power_multiplier: _EM_SCALING,
+    ElectricalMeasurement.AttributeDefs.ac_power_divisor: _EM_SCALING,
+    ElectricalMeasurement.AttributeDefs.power_multiplier: _EM_SCALING,
+    ElectricalMeasurement.AttributeDefs.power_divisor: _EM_SCALING,
+}
+
+
+def _em_cluster_config(
+    attributes: dict[foundation.ZCLAttributeDef | str, AttrConfig],
+) -> dict[int, ClusterConfig]:
+    """Return the cluster config of an electrical measurement sensor."""
+    return {
+        ElectricalMeasurement.cluster_id: ClusterConfig(
+            bind=True,
+            attributes={
+                ElectricalMeasurement.AttributeDefs.measurement_type: _EM_CACHED,
+                **attributes,
+            },
+        ),
+    }
+
+
 @register_entity(ElectricalMeasurement.cluster_id)
 class ElectricalMeasurementActivePower(BaseElectricalMeasurement):
     """Active power measurement."""
@@ -1026,49 +1060,13 @@ class ElectricalMeasurementActivePower(BaseElectricalMeasurement):
         server_clusters=frozenset({ElectricalMeasurement.cluster_id}),
     )
 
-    _server_cluster_config = {
-        ElectricalMeasurement.cluster_id: ClusterConfig(
-            bind=True,
-            attributes={
-                ElectricalMeasurement.AttributeDefs.measurement_type: AttrConfig(
-                    read_on_startup=False,
-                ),
-                ElectricalMeasurement.AttributeDefs.ac_power_multiplier: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=0, max_interval=900, reportable_change=1
-                    ),
-                ),
-                ElectricalMeasurement.AttributeDefs.ac_power_divisor: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=0, max_interval=900, reportable_change=1
-                    ),
-                ),
-                ElectricalMeasurement.AttributeDefs.power_multiplier: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=0, max_interval=900, reportable_change=1
-                    ),
-                ),
-                ElectricalMeasurement.AttributeDefs.power_divisor: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=0, max_interval=900, reportable_change=1
-                    ),
-                ),
-                ElectricalMeasurement.AttributeDefs.active_power: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=5, max_interval=900, reportable_change=1
-                    ),
-                ),
-                ElectricalMeasurement.AttributeDefs.active_power_max: AttrConfig(
-                    read_on_startup=False,
-                ),
-            },
-        ),
-    }
+    _server_cluster_config = _em_cluster_config(
+        {
+            **_EM_AC_POWER_SCALING,
+            ElectricalMeasurement.AttributeDefs.active_power: _EM_MEASUREMENT,
+            ElectricalMeasurement.AttributeDefs.active_power_max: _EM_CACHED,
+        }
+    )
 
 
 @register_entity(ElectricalMeasurement.cluster_id)
@@ -1094,49 +1092,13 @@ class ElectricalMeasurementActivePowerPhB(BaseElectricalMeasurement):
         server_clusters=frozenset({ElectricalMeasurement.cluster_id}),
     )
 
-    _server_cluster_config = {
-        ElectricalMeasurement.cluster_id: ClusterConfig(
-            bind=True,
-            attributes={
-                ElectricalMeasurement.AttributeDefs.measurement_type: AttrConfig(
-                    read_on_startup=False,
-                ),
-                ElectricalMeasurement.AttributeDefs.ac_power_multiplier: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=0, max_interval=900, reportable_change=1
-                    ),
-                ),
-                ElectricalMeasurement.AttributeDefs.ac_power_divisor: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=0, max_interval=900, reportable_change=1
-                    ),
-                ),
-                ElectricalMeasurement.AttributeDefs.power_multiplier: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=0, max_interval=900, reportable_change=1
-                    ),
-                ),
-                ElectricalMeasurement.AttributeDefs.power_divisor: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=0, max_interval=900, reportable_change=1
-                    ),
-                ),
-                ElectricalMeasurement.AttributeDefs.active_power_ph_b: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=5, max_interval=900, reportable_change=1
-                    ),
-                ),
-                ElectricalMeasurement.AttributeDefs.active_power_max_ph_b: AttrConfig(
-                    read_on_startup=False,
-                ),
-            },
-        ),
-    }
+    _server_cluster_config = _em_cluster_config(
+        {
+            **_EM_AC_POWER_SCALING,
+            ElectricalMeasurement.AttributeDefs.active_power_ph_b: _EM_MEASUREMENT,
+            ElectricalMeasurement.AttributeDefs.active_power_max_ph_b: _EM_CACHED,
+        }
+    )
 
 
 @register_entity(ElectricalMeasurement.cluster_id)
@@ -1162,49 +1124,13 @@ class ElectricalMeasurementActivePowerPhC(BaseElectricalMeasurement):
         server_clusters=frozenset({ElectricalMeasurement.cluster_id}),
     )
 
-    _server_cluster_config = {
-        ElectricalMeasurement.cluster_id: ClusterConfig(
-            bind=True,
-            attributes={
-                ElectricalMeasurement.AttributeDefs.measurement_type: AttrConfig(
-                    read_on_startup=False,
-                ),
-                ElectricalMeasurement.AttributeDefs.ac_power_multiplier: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=0, max_interval=900, reportable_change=1
-                    ),
-                ),
-                ElectricalMeasurement.AttributeDefs.ac_power_divisor: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=0, max_interval=900, reportable_change=1
-                    ),
-                ),
-                ElectricalMeasurement.AttributeDefs.power_multiplier: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=0, max_interval=900, reportable_change=1
-                    ),
-                ),
-                ElectricalMeasurement.AttributeDefs.power_divisor: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=0, max_interval=900, reportable_change=1
-                    ),
-                ),
-                ElectricalMeasurement.AttributeDefs.active_power_ph_c: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=5, max_interval=900, reportable_change=1
-                    ),
-                ),
-                ElectricalMeasurement.AttributeDefs.active_power_max_ph_c: AttrConfig(
-                    read_on_startup=False,
-                ),
-            },
-        ),
-    }
+    _server_cluster_config = _em_cluster_config(
+        {
+            **_EM_AC_POWER_SCALING,
+            ElectricalMeasurement.AttributeDefs.active_power_ph_c: _EM_MEASUREMENT,
+            ElectricalMeasurement.AttributeDefs.active_power_max_ph_c: _EM_CACHED,
+        }
+    )
 
 
 @register_entity(ElectricalMeasurement.cluster_id)
@@ -1230,49 +1156,13 @@ class ElectricalMeasurementTotalActivePower(BaseElectricalMeasurement):
         server_clusters=frozenset({ElectricalMeasurement.cluster_id}),
     )
 
-    _server_cluster_config = {
-        ElectricalMeasurement.cluster_id: ClusterConfig(
-            bind=True,
-            attributes={
-                ElectricalMeasurement.AttributeDefs.measurement_type: AttrConfig(
-                    read_on_startup=False,
-                ),
-                ElectricalMeasurement.AttributeDefs.ac_power_multiplier: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=0, max_interval=900, reportable_change=1
-                    ),
-                ),
-                ElectricalMeasurement.AttributeDefs.ac_power_divisor: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=0, max_interval=900, reportable_change=1
-                    ),
-                ),
-                ElectricalMeasurement.AttributeDefs.power_multiplier: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=0, max_interval=900, reportable_change=1
-                    ),
-                ),
-                ElectricalMeasurement.AttributeDefs.power_divisor: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=0, max_interval=900, reportable_change=1
-                    ),
-                ),
-                ElectricalMeasurement.AttributeDefs.total_active_power: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=5, max_interval=900, reportable_change=1
-                    ),
-                ),
-                ElectricalMeasurement.AttributeDefs.active_power_max: AttrConfig(
-                    read_on_startup=False,
-                ),
-            },
-        ),
-    }
+    _server_cluster_config = _em_cluster_config(
+        {
+            **_EM_AC_POWER_SCALING,
+            ElectricalMeasurement.AttributeDefs.total_active_power: _EM_MEASUREMENT,
+            ElectricalMeasurement.AttributeDefs.active_power_max: _EM_CACHED,
+        }
+    )
 
 
 @register_entity(ElectricalMeasurement.cluster_id)
@@ -1296,46 +1186,12 @@ class ElectricalMeasurementApparentPower(BaseElectricalMeasurement):
         server_clusters=frozenset({ElectricalMeasurement.cluster_id}),
     )
 
-    _server_cluster_config = {
-        ElectricalMeasurement.cluster_id: ClusterConfig(
-            bind=True,
-            attributes={
-                ElectricalMeasurement.AttributeDefs.measurement_type: AttrConfig(
-                    read_on_startup=False,
-                ),
-                ElectricalMeasurement.AttributeDefs.ac_power_multiplier: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=0, max_interval=900, reportable_change=1
-                    ),
-                ),
-                ElectricalMeasurement.AttributeDefs.ac_power_divisor: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=0, max_interval=900, reportable_change=1
-                    ),
-                ),
-                ElectricalMeasurement.AttributeDefs.power_multiplier: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=0, max_interval=900, reportable_change=1
-                    ),
-                ),
-                ElectricalMeasurement.AttributeDefs.power_divisor: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=0, max_interval=900, reportable_change=1
-                    ),
-                ),
-                ElectricalMeasurement.AttributeDefs.apparent_power: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=5, max_interval=900, reportable_change=1
-                    ),
-                ),
-            },
-        ),
-    }
+    _server_cluster_config = _em_cluster_config(
+        {
+            **_EM_AC_POWER_SCALING,
+            ElectricalMeasurement.AttributeDefs.apparent_power: _EM_MEASUREMENT,
+        }
+    )
 
 
 @register_entity(ElectricalMeasurement.cluster_id)
@@ -1359,37 +1215,14 @@ class ElectricalMeasurementRMSCurrent(BaseElectricalMeasurement):
         server_clusters=frozenset({ElectricalMeasurement.cluster_id}),
     )
 
-    _server_cluster_config = {
-        ElectricalMeasurement.cluster_id: ClusterConfig(
-            bind=True,
-            attributes={
-                ElectricalMeasurement.AttributeDefs.measurement_type: AttrConfig(
-                    read_on_startup=False,
-                ),
-                ElectricalMeasurement.AttributeDefs.ac_current_multiplier: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=0, max_interval=900, reportable_change=1
-                    ),
-                ),
-                ElectricalMeasurement.AttributeDefs.ac_current_divisor: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=0, max_interval=900, reportable_change=1
-                    ),
-                ),
-                ElectricalMeasurement.AttributeDefs.rms_current: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=5, max_interval=900, reportable_change=1
-                    ),
-                ),
-                ElectricalMeasurement.AttributeDefs.rms_current_max: AttrConfig(
-                    read_on_startup=False,
-                ),
-            },
-        ),
-    }
+    _server_cluster_config = _em_cluster_config(
+        {
+            ElectricalMeasurement.AttributeDefs.ac_current_multiplier: _EM_SCALING,
+            ElectricalMeasurement.AttributeDefs.ac_current_divisor: _EM_SCALING,
+            ElectricalMeasurement.AttributeDefs.rms_current: _EM_MEASUREMENT,
+            ElectricalMeasurement.AttributeDefs.rms_current_max: _EM_CACHED,
+        }
+    )
 
 
 @register_entity(ElectricalMeasurement.cluster_id)
@@ -1406,37 +1239,14 @@ class ElectricalMeasurementRMSCurrentPhB(ElectricalMeasurementRMSCurrent):
         server_clusters=frozenset({ElectricalMeasurement.cluster_id}),
     )
 
-    _server_cluster_config = {
-        ElectricalMeasurement.cluster_id: ClusterConfig(
-            bind=True,
-            attributes={
-                ElectricalMeasurement.AttributeDefs.measurement_type: AttrConfig(
-                    read_on_startup=False,
-                ),
-                ElectricalMeasurement.AttributeDefs.ac_current_multiplier: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=0, max_interval=900, reportable_change=1
-                    ),
-                ),
-                ElectricalMeasurement.AttributeDefs.ac_current_divisor: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=0, max_interval=900, reportable_change=1
-                    ),
-                ),
-                ElectricalMeasurement.AttributeDefs.rms_current_ph_b: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=5, max_interval=900, reportable_change=1
-                    ),
-                ),
-                ElectricalMeasurement.AttributeDefs.rms_current_max_ph_b: AttrConfig(
-                    read_on_startup=False,
-                ),
-            },
-        ),
-    }
+    _server_cluster_config = _em_cluster_config(
+        {
+            ElectricalMeasurement.AttributeDefs.ac_current_multiplier: _EM_SCALING,
+            ElectricalMeasurement.AttributeDefs.ac_current_divisor: _EM_SCALING,
+            ElectricalMeasurement.AttributeDefs.rms_current_ph_b: _EM_MEASUREMENT,
+            ElectricalMeasurement.AttributeDefs.rms_current_max_ph_b: _EM_CACHED,
+        }
+    )
 
 
 @register_entity(ElectricalMeasurement.cluster_id)
@@ -1453,37 +1263,14 @@ class ElectricalMeasurementRMSCurrentPhC(ElectricalMeasurementRMSCurrent):
         server_clusters=frozenset({ElectricalMeasurement.cluster_id}),
     )
 
-    _server_cluster_config = {
-        ElectricalMeasurement.cluster_id: ClusterConfig(
-            bind=True,
-            attributes={
-                ElectricalMeasurement.AttributeDefs.measurement_type: AttrConfig(
-                    read_on_startup=False,
-                ),
-                ElectricalMeasurement.AttributeDefs.ac_current_multiplier: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=0, max_interval=900, reportable_change=1
-                    ),
-                ),
-                ElectricalMeasurement.AttributeDefs.ac_current_divisor: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=0, max_interval=900, reportable_change=1
-                    ),
-                ),
-                ElectricalMeasurement.AttributeDefs.rms_current_ph_c: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=5, max_interval=900, reportable_change=1
-                    ),
-                ),
-                ElectricalMeasurement.AttributeDefs.rms_current_max_ph_c: AttrConfig(
-                    read_on_startup=False,
-                ),
-            },
-        ),
-    }
+    _server_cluster_config = _em_cluster_config(
+        {
+            ElectricalMeasurement.AttributeDefs.ac_current_multiplier: _EM_SCALING,
+            ElectricalMeasurement.AttributeDefs.ac_current_divisor: _EM_SCALING,
+            ElectricalMeasurement.AttributeDefs.rms_current_ph_c: _EM_MEASUREMENT,
+            ElectricalMeasurement.AttributeDefs.rms_current_max_ph_c: _EM_CACHED,
+        }
+    )
 
 
 @register_entity(ElectricalMeasurement.cluster_id)
@@ -1507,37 +1294,14 @@ class ElectricalMeasurementRMSVoltage(BaseElectricalMeasurement):
         server_clusters=frozenset({ElectricalMeasurement.cluster_id}),
     )
 
-    _server_cluster_config = {
-        ElectricalMeasurement.cluster_id: ClusterConfig(
-            bind=True,
-            attributes={
-                ElectricalMeasurement.AttributeDefs.measurement_type: AttrConfig(
-                    read_on_startup=False,
-                ),
-                ElectricalMeasurement.AttributeDefs.ac_voltage_multiplier: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=0, max_interval=900, reportable_change=1
-                    ),
-                ),
-                ElectricalMeasurement.AttributeDefs.ac_voltage_divisor: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=0, max_interval=900, reportable_change=1
-                    ),
-                ),
-                ElectricalMeasurement.AttributeDefs.rms_voltage: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=5, max_interval=900, reportable_change=1
-                    ),
-                ),
-                ElectricalMeasurement.AttributeDefs.rms_voltage_max: AttrConfig(
-                    read_on_startup=False,
-                ),
-            },
-        ),
-    }
+    _server_cluster_config = _em_cluster_config(
+        {
+            ElectricalMeasurement.AttributeDefs.ac_voltage_multiplier: _EM_SCALING,
+            ElectricalMeasurement.AttributeDefs.ac_voltage_divisor: _EM_SCALING,
+            ElectricalMeasurement.AttributeDefs.rms_voltage: _EM_MEASUREMENT,
+            ElectricalMeasurement.AttributeDefs.rms_voltage_max: _EM_CACHED,
+        }
+    )
 
 
 @register_entity(ElectricalMeasurement.cluster_id)
@@ -1554,37 +1318,14 @@ class ElectricalMeasurementRMSVoltagePhB(ElectricalMeasurementRMSVoltage):
         server_clusters=frozenset({ElectricalMeasurement.cluster_id}),
     )
 
-    _server_cluster_config = {
-        ElectricalMeasurement.cluster_id: ClusterConfig(
-            bind=True,
-            attributes={
-                ElectricalMeasurement.AttributeDefs.measurement_type: AttrConfig(
-                    read_on_startup=False,
-                ),
-                ElectricalMeasurement.AttributeDefs.ac_voltage_multiplier: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=0, max_interval=900, reportable_change=1
-                    ),
-                ),
-                ElectricalMeasurement.AttributeDefs.ac_voltage_divisor: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=0, max_interval=900, reportable_change=1
-                    ),
-                ),
-                ElectricalMeasurement.AttributeDefs.rms_voltage_ph_b: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=5, max_interval=900, reportable_change=1
-                    ),
-                ),
-                ElectricalMeasurement.AttributeDefs.rms_voltage_max_ph_b: AttrConfig(
-                    read_on_startup=False,
-                ),
-            },
-        ),
-    }
+    _server_cluster_config = _em_cluster_config(
+        {
+            ElectricalMeasurement.AttributeDefs.ac_voltage_multiplier: _EM_SCALING,
+            ElectricalMeasurement.AttributeDefs.ac_voltage_divisor: _EM_SCALING,
+            ElectricalMeasurement.AttributeDefs.rms_voltage_ph_b: _EM_MEASUREMENT,
+            ElectricalMeasurement.AttributeDefs.rms_voltage_max_ph_b: _EM_CACHED,
+        }
+    )
 
 
 @register_entity(ElectricalMeasurement.cluster_id)
@@ -1601,37 +1342,14 @@ class ElectricalMeasurementRMSVoltagePhC(ElectricalMeasurementRMSVoltage):
         server_clusters=frozenset({ElectricalMeasurement.cluster_id}),
     )
 
-    _server_cluster_config = {
-        ElectricalMeasurement.cluster_id: ClusterConfig(
-            bind=True,
-            attributes={
-                ElectricalMeasurement.AttributeDefs.measurement_type: AttrConfig(
-                    read_on_startup=False,
-                ),
-                ElectricalMeasurement.AttributeDefs.ac_voltage_multiplier: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=0, max_interval=900, reportable_change=1
-                    ),
-                ),
-                ElectricalMeasurement.AttributeDefs.ac_voltage_divisor: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=0, max_interval=900, reportable_change=1
-                    ),
-                ),
-                ElectricalMeasurement.AttributeDefs.rms_voltage_ph_c: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=5, max_interval=900, reportable_change=1
-                    ),
-                ),
-                ElectricalMeasurement.AttributeDefs.rms_voltage_max_ph_c: AttrConfig(
-                    read_on_startup=False,
-                ),
-            },
-        ),
-    }
+    _server_cluster_config = _em_cluster_config(
+        {
+            ElectricalMeasurement.AttributeDefs.ac_voltage_multiplier: _EM_SCALING,
+            ElectricalMeasurement.AttributeDefs.ac_voltage_divisor: _EM_SCALING,
+            ElectricalMeasurement.AttributeDefs.rms_voltage_ph_c: _EM_MEASUREMENT,
+            ElectricalMeasurement.AttributeDefs.rms_voltage_max_ph_c: _EM_CACHED,
+        }
+    )
 
 
 @register_entity(ElectricalMeasurement.cluster_id)
@@ -1656,31 +1374,14 @@ class ElectricalMeasurementFrequency(BaseElectricalMeasurement):
         server_clusters=frozenset({ElectricalMeasurement.cluster_id}),
     )
 
-    _server_cluster_config = {
-        ElectricalMeasurement.cluster_id: ClusterConfig(
-            bind=True,
-            attributes={
-                ElectricalMeasurement.AttributeDefs.measurement_type: AttrConfig(
-                    read_on_startup=False,
-                ),
-                ElectricalMeasurement.AttributeDefs.ac_frequency_multiplier: AttrConfig(
-                    read_on_startup=False,
-                ),
-                ElectricalMeasurement.AttributeDefs.ac_frequency_divisor: AttrConfig(
-                    read_on_startup=False,
-                ),
-                ElectricalMeasurement.AttributeDefs.ac_frequency: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=5, max_interval=900, reportable_change=1
-                    ),
-                ),
-                ElectricalMeasurement.AttributeDefs.ac_frequency_max: AttrConfig(
-                    read_on_startup=False,
-                ),
-            },
-        ),
-    }
+    _server_cluster_config = _em_cluster_config(
+        {
+            ElectricalMeasurement.AttributeDefs.ac_frequency_multiplier: _EM_CACHED,
+            ElectricalMeasurement.AttributeDefs.ac_frequency_divisor: _EM_CACHED,
+            ElectricalMeasurement.AttributeDefs.ac_frequency: _EM_MEASUREMENT,
+            ElectricalMeasurement.AttributeDefs.ac_frequency_max: _EM_CACHED,
+        }
+    )
 
 
 @register_entity(ElectricalMeasurement.cluster_id)
@@ -1704,19 +1405,11 @@ class ElectricalMeasurementPowerFactor(BaseElectricalMeasurement):
         server_clusters=frozenset({ElectricalMeasurement.cluster_id}),
     )
 
-    _server_cluster_config = {
-        ElectricalMeasurement.cluster_id: ClusterConfig(
-            bind=True,
-            attributes={
-                ElectricalMeasurement.AttributeDefs.measurement_type: AttrConfig(
-                    read_on_startup=False,
-                ),
-                ElectricalMeasurement.AttributeDefs.power_factor: AttrConfig(
-                    read_on_startup=False,
-                ),
-            },
-        ),
-    }
+    _server_cluster_config = _em_cluster_config(
+        {
+            ElectricalMeasurement.AttributeDefs.power_factor: _EM_CACHED,
+        }
+    )
 
 
 @register_entity(ElectricalMeasurement.cluster_id)
@@ -1732,19 +1425,11 @@ class ElectricalMeasurementPowerFactorPhB(ElectricalMeasurementPowerFactor):
         server_clusters=frozenset({ElectricalMeasurement.cluster_id}),
     )
 
-    _server_cluster_config = {
-        ElectricalMeasurement.cluster_id: ClusterConfig(
-            bind=True,
-            attributes={
-                ElectricalMeasurement.AttributeDefs.measurement_type: AttrConfig(
-                    read_on_startup=False,
-                ),
-                ElectricalMeasurement.AttributeDefs.power_factor_ph_b: AttrConfig(
-                    read_on_startup=False,
-                ),
-            },
-        ),
-    }
+    _server_cluster_config = _em_cluster_config(
+        {
+            ElectricalMeasurement.AttributeDefs.power_factor_ph_b: _EM_CACHED,
+        }
+    )
 
 
 @register_entity(ElectricalMeasurement.cluster_id)
@@ -1760,19 +1445,11 @@ class ElectricalMeasurementPowerFactorPhC(ElectricalMeasurementPowerFactor):
         server_clusters=frozenset({ElectricalMeasurement.cluster_id}),
     )
 
-    _server_cluster_config = {
-        ElectricalMeasurement.cluster_id: ClusterConfig(
-            bind=True,
-            attributes={
-                ElectricalMeasurement.AttributeDefs.measurement_type: AttrConfig(
-                    read_on_startup=False,
-                ),
-                ElectricalMeasurement.AttributeDefs.power_factor_ph_c: AttrConfig(
-                    read_on_startup=False,
-                ),
-            },
-        ),
-    }
+    _server_cluster_config = _em_cluster_config(
+        {
+            ElectricalMeasurement.AttributeDefs.power_factor_ph_c: _EM_CACHED,
+        }
+    )
 
 
 @register_entity(ElectricalMeasurement.cluster_id)
@@ -1798,34 +1475,13 @@ class ElectricalMeasurementDCVoltage(BaseElectricalMeasurement):
         server_clusters=frozenset({ElectricalMeasurement.cluster_id}),
     )
 
-    _server_cluster_config = {
-        ElectricalMeasurement.cluster_id: ClusterConfig(
-            bind=True,
-            attributes={
-                ElectricalMeasurement.AttributeDefs.measurement_type: AttrConfig(
-                    read_on_startup=False,
-                ),
-                ElectricalMeasurement.AttributeDefs.dc_voltage_multiplier: AttrConfig(
-                    read_on_startup=False,
-                    reporting=ReportingConfig(
-                        min_interval=0, max_interval=900, reportable_change=1
-                    ),
-                ),
-                ElectricalMeasurement.AttributeDefs.dc_voltage_divisor: AttrConfig(
-                    read_on_startup=False,
-                    reporting=ReportingConfig(
-                        min_interval=0, max_interval=900, reportable_change=1
-                    ),
-                ),
-                ElectricalMeasurement.AttributeDefs.dc_voltage: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=5, max_interval=900, reportable_change=1
-                    ),
-                ),
-            },
-        ),
-    }
+    _server_cluster_config = _em_cluster_config(
+        {
+            ElectricalMeasurement.AttributeDefs.dc_voltage_multiplier: _EM_SCALING_CACHED,
+            ElectricalMeasurement.AttributeDefs.dc_voltage_divisor: _EM_SCALING_CACHED,
+            ElectricalMeasurement.AttributeDefs.dc_voltage: _EM_MEASUREMENT,
+        }
+    )
 
 
 @register_entity(ElectricalMeasurement.cluster_id)
@@ -1851,34 +1507,13 @@ class ElectricalMeasurementDCCurrent(BaseElectricalMeasurement):
         server_clusters=frozenset({ElectricalMeasurement.cluster_id}),
     )
 
-    _server_cluster_config = {
-        ElectricalMeasurement.cluster_id: ClusterConfig(
-            bind=True,
-            attributes={
-                ElectricalMeasurement.AttributeDefs.measurement_type: AttrConfig(
-                    read_on_startup=False,
-                ),
-                ElectricalMeasurement.AttributeDefs.dc_current_multiplier: AttrConfig(
-                    read_on_startup=False,
-                    reporting=ReportingConfig(
-                        min_interval=0, max_interval=900, reportable_change=1
-                    ),
-                ),
-                ElectricalMeasurement.AttributeDefs.dc_current_divisor: AttrConfig(
-                    read_on_startup=False,
-                    reporting=ReportingConfig(
-                        min_interval=0, max_interval=900, reportable_change=1
-                    ),
-                ),
-                ElectricalMeasurement.AttributeDefs.dc_current: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=5, max_interval=900, reportable_change=1
-                    ),
-                ),
-            },
-        ),
-    }
+    _server_cluster_config = _em_cluster_config(
+        {
+            ElectricalMeasurement.AttributeDefs.dc_current_multiplier: _EM_SCALING_CACHED,
+            ElectricalMeasurement.AttributeDefs.dc_current_divisor: _EM_SCALING_CACHED,
+            ElectricalMeasurement.AttributeDefs.dc_current: _EM_MEASUREMENT,
+        }
+    )
 
 
 @register_entity(ElectricalMeasurement.cluster_id)
@@ -1904,46 +1539,15 @@ class ElectricalMeasurementDCPower(BaseElectricalMeasurement):
         server_clusters=frozenset({ElectricalMeasurement.cluster_id}),
     )
 
-    _server_cluster_config = {
-        ElectricalMeasurement.cluster_id: ClusterConfig(
-            bind=True,
-            attributes={
-                ElectricalMeasurement.AttributeDefs.measurement_type: AttrConfig(
-                    read_on_startup=False,
-                ),
-                ElectricalMeasurement.AttributeDefs.dc_power_multiplier: AttrConfig(
-                    read_on_startup=False,
-                    reporting=ReportingConfig(
-                        min_interval=0, max_interval=900, reportable_change=1
-                    ),
-                ),
-                ElectricalMeasurement.AttributeDefs.dc_power_divisor: AttrConfig(
-                    read_on_startup=False,
-                    reporting=ReportingConfig(
-                        min_interval=0, max_interval=900, reportable_change=1
-                    ),
-                ),
-                ElectricalMeasurement.AttributeDefs.power_multiplier: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=0, max_interval=900, reportable_change=1
-                    ),
-                ),
-                ElectricalMeasurement.AttributeDefs.power_divisor: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=0, max_interval=900, reportable_change=1
-                    ),
-                ),
-                ElectricalMeasurement.AttributeDefs.dc_power: AttrConfig(
-                    read_on_startup=True,
-                    reporting=ReportingConfig(
-                        min_interval=5, max_interval=900, reportable_change=1
-                    ),
-                ),
-            },
-        ),
-    }
+    _server_cluster_config = _em_cluster_config(
+        {
+            ElectricalMeasurement.AttributeDefs.dc_power_multiplier: _EM_SCALING_CACHED,
+            ElectricalMeasurement.AttributeDefs.dc_power_divisor: _EM_SCALING_CACHED,
+            ElectricalMeasurement.AttributeDefs.power_multiplier: _EM_SCALING,
+            ElectricalMeasurement.AttributeDefs.power_divisor: _EM_SCALING,
+            ElectricalMeasurement.AttributeDefs.dc_power: _EM_MEASUREMENT,
+        }
+    )
 
 
 @register_entity(RelativeHumidity.cluster_id)
