@@ -37,7 +37,6 @@ from zha.application.helpers import (
     ZHAConfiguration,
     ZHAData,
 )
-from zha.async_ import ZHAJob
 from zha.quirks import DEVICE_REGISTRY
 
 FIXTURE_GRP_ID = 0x1001
@@ -204,10 +203,6 @@ async def verify_cleanup(
             with long_repr_strings():
                 if expected_lingering_timers:
                     _LOGGER.warning("Lingering timer after test %r", handle)
-                elif handle._args and isinstance(job := handle._args[-1], ZHAJob):
-                    if job.cancel_on_shutdown:
-                        continue
-                    pytest.fail(f"Lingering timer after job {job!r}")
                 else:
                     pytest.fail(f"Lingering timer after test {handle!r}")
                 handle.cancel()
