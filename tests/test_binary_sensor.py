@@ -12,6 +12,7 @@ import zigpy.exceptions
 from zigpy.profiles import zha
 import zigpy.profiles.zha
 from zigpy.typing import UNDEFINED
+from zigpy.zcl import ReportingConfig
 from zigpy.zcl.clusters import general, measurement, security
 from zigpy.zcl.clusters.general import OnOff
 
@@ -408,3 +409,37 @@ async def test_ias_zone_enroll_response_sent_when_cie_addr_write_fails(
     assert cluster.enroll_response.mock_calls == [
         call(enroll_response_code=security.IasZone.EnrollResponse.Success, zone_id=0)
     ]
+
+
+@pytest.mark.parametrize(
+    ("device_file", "endpoint_id", "expected_max_interval"),
+    [
+        # The Aqara RTCGQ13LM gets change-only occupancy reporting
+        ("lumi-lumi-motion-agl04-0x00000019.json", 1, 0),
+        # Other occupancy sensors keep the default periodic report
+        ("philips-sml001-0x43007401.json", 2, 900),
+        ("lumi-lumi-motion-ac02.json", 1, 900),
+    ],
+)
+async def test_aqara_motion_agl04_occupancy_reporting(
+    zha_gateway: Gateway,
+    device_file: str,
+    endpoint_id: int,
+    expected_max_interval: int,
+) -> None:
+    """The Aqara RTCGQ13LM gets occupancy reporting without periodic reports."""
+    zigpy_device = await zigpy_device_from_json(
+        zha_gateway.application_controller, f"tests/data/devices/{device_file}"
+    )
+    cluster = zigpy_device.endpoints[endpoint_id].occupancy
+    await join_zigpy_device(zha_gateway, zigpy_device)
+
+    assert len(cluster.configure_reporting_multiple.mock_calls) == 1
+    configured = cluster.configure_reporting_multiple.call_args.args[0]
+    assert configured[measurement.OccupancySensing.AttributeDefs.occupancy] == (
+        ReportingConfig(
+            min_interval=0,
+            max_interval=expected_max_interval,
+            reportable_change=1,
+        )
+    )
