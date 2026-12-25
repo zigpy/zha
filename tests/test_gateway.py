@@ -315,11 +315,8 @@ async def test_gateway_group_methods(
     """Test creating a group with 2 members."""
     coordinator = await coordinator_mock(zha_gateway)
     zha_gateway.coordinator_zha_device = coordinator
-    coordinator._zha_gateway = zha_gateway
     device_light_1 = await device_light_1_mock(zha_gateway)
     device_light_2 = await device_light_2_mock(zha_gateway)
-    device_light_1._zha_gateway = zha_gateway
-    device_light_2._zha_gateway = zha_gateway
 
     member_ieee_addresses = [device_light_1.ieee, device_light_2.ieee]
     members = [
@@ -409,8 +406,6 @@ async def test_gateway_create_group_with_id_without_id(zha_gateway: Gateway) -> 
     coordinator = await coordinator_mock(zha_gateway)
     zha_gateway.coordinator_zha_device = coordinator
     device_light_1 = await device_light_1_mock(zha_gateway)
-    coordinator._zha_gateway = zha_gateway
-    device_light_1._zha_gateway = zha_gateway
 
     zha_group = await zha_gateway.async_create_zigpy_group(
         "Test Group",
@@ -519,7 +514,6 @@ async def test_gateway_create_group_not_groupable_endpoint(
         ieee="00:11:22:33:44:55:66:77",
     )
     device = await join_zigpy_device(zha_gateway, zigpy_device)
-    device._zha_gateway = zha_gateway
     assert general.Groups.cluster_id not in device.device.endpoints[1].in_clusters
 
     with pytest.raises(ZHAException, match=NOT_GROUPABLE_MATCH):
@@ -572,9 +566,7 @@ async def test_gateway_create_group_removed_while_creating(
 
     coordinator = await coordinator_mock(zha_gateway)
     zha_gateway.coordinator_zha_device = coordinator
-    coordinator._zha_gateway = zha_gateway
     device_light_1 = await device_light_1_mock(zha_gateway)
-    device_light_1._zha_gateway = zha_gateway
 
     async def _remove_group_while_adding(
         self: Device, endpoint_id: int, group_id: int
@@ -698,11 +690,8 @@ async def test_remove_device_cleans_up_group_membership(
 
     coordinator = await coordinator_mock(zha_gateway)
     zha_gateway.coordinator_zha_device = coordinator
-    coordinator._zha_gateway = zha_gateway
     device_light_1 = await device_light_1_mock(zha_gateway)
     device_light_2 = await device_light_2_mock(zha_gateway)
-    device_light_1._zha_gateway = zha_gateway
-    device_light_2._zha_gateway = zha_gateway
 
     member_ieee_addresses = [device_light_1.ieee, device_light_2.ieee]
     members = [
