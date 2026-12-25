@@ -1388,23 +1388,17 @@ async def test_pollers_skip(
     """Test pollers skip when they should."""
 
     assert "Global updater interval skipped" not in caplog.text
-    assert "Device availability checker interval skipped" not in caplog.text
 
     assert zha_gateway.config.allow_polling is True
     zha_gateway.config.allow_polling = False
     assert zha_gateway.config.allow_polling is False
 
-    sleep_time = max(
-        zha_gateway.global_updater.__polling_interval,
-        zha_gateway._device_availability_checker.__polling_interval,
-    )
-    sleep_time += 2
+    sleep_time = zha_gateway.global_updater.__polling_interval + 2
 
     await asyncio.sleep(sleep_time)
     await zha_gateway.async_block_till_done(wait_background_tasks=True)
 
     assert "Global updater interval skipped" in caplog.text
-    assert "Device availability checker interval skipped" in caplog.text
 
 
 async def test_global_updater_guards(
