@@ -2289,6 +2289,112 @@ async def test_color_temp_only_light_ignores_incorrect_color_mode(
     assert entity.state.xy_color is None
 
 
+async def _dimmable_light(zha_gateway: Gateway) -> tuple[Device, PlatformEntity]:
+    """Return a dimmable light that is on at a brightness of 120."""
+    zigpy_device = create_mock_zigpy_device(zha_gateway, LIGHT_LEVEL)
+    zigpy_device.endpoints[1].on_off.PLUGGED_ATTR_READS = {"on_off": 1}
+    zigpy_device.endpoints[1].level.PLUGGED_ATTR_READS = {"current_level": 120}
+    zha_device = await join_zigpy_device(zha_gateway, zigpy_device)
+    entity = get_entity(zha_device, platform=Platform.LIGHT)
+    assert entity.state.on is True
+    assert entity.state.brightness == 120
+    return zha_device, entity
+
+
+@patch(
+    "zigpy.zcl.clusters.general.LevelControl.request",
+    new=AsyncMock(return_value=[sentinel.data, zcl_f.Status.SUCCESS]),
+)
+@pytest.mark.parametrize(("brightness", "level"), [(1, 1), (254, 254), (255, 254)])
+async def test_turn_on_brightness_level(
+    zha_gateway: Gateway, brightness: int, level: int
+) -> None:
+    """Full brightness (255) is sent as 254, the highest level a device accepts."""
+    zha_device, entity = await _dimmable_light(zha_gateway)
+    level_cluster = zha_device.device.endpoints[1].level
+    level_cluster.request.reset_mock()  # shared by all parameters
+
+    await entity.async_turn_on(brightness=brightness)
+
+    assert [c.kwargs["level"] for c in level_cluster.request.mock_calls] == [level]
+    assert entity.state.brightness == level
+
+
+@patch(
+    "zigpy.zcl.clusters.general.LevelControl.request",
+    new=AsyncMock(return_value=[sentinel.data, zcl_f.Status.SUCCESS]),
+)
+@patch(
+    "zigpy.zcl.clusters.general.OnOff.request",
+    new=AsyncMock(return_value=[sentinel.data, zcl_f.Status.SUCCESS]),
+)
+async def test_turn_on_restores_brightness_after_repeated_off_with_transition(
+    zha_gateway: Gateway,
+) -> None:
+    """Turning a light off twice with a transition keeps the brightness to restore."""
+    zha_device, entity = await _dimmable_light(zha_gateway)
+
+    for _ in range(2):
+        await entity.async_turn_off(transition=1)
+        await asyncio.sleep(2)
+        assert entity.state.on is False
+        assert entity.state.off_brightness == 120
+
+    await entity.async_turn_on(transition=1)
+    level_cluster = zha_device.device.endpoints[1].level
+    assert level_cluster.request.mock_calls[-1].kwargs["level"] == 120
+
+
+@patch(
+    "zigpy.zcl.clusters.general.LevelControl.request",
+    new=AsyncMock(return_value=[sentinel.data, zcl_f.Status.SUCCESS]),
+)
+async def test_light_turned_on_elsewhere_drops_saved_brightness(
+    zha_gateway: Gateway,
+) -> None:
+    """A light turned on by something else keeps the brightness it now has."""
+    zha_device, entity = await _dimmable_light(zha_gateway)
+    on_off_cluster = zha_device.device.endpoints[1].on_off
+
+    await entity.async_turn_off(transition=1)
+    await asyncio.sleep(2)
+    assert entity.state.off_brightness == 120
+
+    await send_attributes_report(
+        zha_gateway, on_off_cluster, {general.OnOff.AttributeDefs.on_off: 1}
+    )
+    assert entity.state.on is True
+    assert entity.state.off_with_transition is False
+    assert entity.state.off_brightness is None
+
+
+async def test_poll_updates_effect(zha_gateway: Gateway) -> None:
+    """A color loop started or stopped on the device is picked up by polling."""
+    zha_device = await device_light_3_mock(zha_gateway)
+    entity = get_entity(zha_device, platform=Platform.LIGHT)
+    color_cluster = zha_device.device.endpoints[1].light_color
+
+    for active, effect in ((1, "colorloop"), (0, "off")):
+        color_cluster.PLUGGED_ATTR_READS["color_loop_active"] = active
+        await entity.async_update()
+        assert entity.state.effect == effect
+
+
+async def test_unavailable_light_is_not_polled(zha_gateway: Gateway) -> None:
+    """An unavailable light is not polled."""
+    zha_device, entity = await _dimmable_light(zha_gateway)
+    on_off_cluster = zha_device.device.endpoints[1].on_off
+    on_off_cluster.read_attributes.reset_mock()
+
+    zha_device.available = False
+    await entity.async_update()
+    assert on_off_cluster.read_attributes.call_count == 0
+
+    zha_device.available = True
+    await entity.async_update()
+    assert on_off_cluster.read_attributes.call_count == 1
+
+
 async def test_poll_updates_color_mode_on_dual_mode_light(
     zha_gateway: Gateway,
 ) -> None:

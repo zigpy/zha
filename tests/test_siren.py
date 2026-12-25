@@ -20,6 +20,12 @@ from tests.common import (
 )
 from zha.application import Platform
 from zha.application.gateway import Gateway
+from zha.application.platforms.select import (
+    DefaultSirenLevelSelectEntity,
+    DefaultStrobeLevelSelectEntity,
+    DefaultStrobeSelectEntity,
+    DefaultToneSelectEntity,
+)
 from zha.application.platforms.siren import SirenEntityFeature
 from zha.quirks import SIREN_BASIC
 from zha.zigbee.device import Device
@@ -315,3 +321,50 @@ async def test_siren_overlapping_turn_on(zha_gateway: Gateway, basic: bool) -> N
 
     await asyncio.sleep(51)
     assert entity.state.is_on is False
+
+
+async def test_siren_default_selects(zha_gateway: Gateway) -> None:
+    """Test the default select entities apply unless the call overrides them."""
+    zha_device, cluster = await siren_mock(zha_gateway)
+    entity = get_entity(zha_device, platform=Platform.SIREN)
+
+    for entity_type, option in (
+        (DefaultToneSelectEntity, "Fire"),
+        (DefaultSirenLevelSelectEntity, "Very high level sound"),
+        (DefaultStrobeSelectEntity, "Strobe"),
+        (DefaultStrobeLevelSelectEntity, "Low level strobe"),
+    ):
+        select = get_entity(
+            zha_device, platform=Platform.SELECT, entity_type=entity_type
+        )
+        await select.async_select_option(option)
+
+    with patch(
+        "zigpy.zcl.Cluster.request",
+        return_value=[0x00, zcl_f.Status.SUCCESS],
+    ):
+        await entity.async_turn_on()
+        kwargs = cluster.request.call_args.kwargs
+        assert kwargs["warning"] == security.WarningType(
+            mode=security.WarningMode.Fire,
+            strobe=security.Strobe.Strobe,
+            level=security.SirenLevel.Very_high_level_sound,
+        )
+        assert kwargs["strobe_duty_cycle"] == 50
+        assert kwargs["strobe_level"] == security.StrobeLevel.Low_level_strobe
+
+        await entity.async_turn_on(
+            tone=security.WarningMode.Burglar,
+            volume_level=security.SirenLevel.Low_level_sound,
+            strobe=security.Strobe.No_strobe,
+            strobe_duty_cycle=10,
+            strobe_intensity=security.StrobeLevel.High_level_strobe,
+        )
+        kwargs = cluster.request.call_args.kwargs
+        assert kwargs["warning"] == security.WarningType(
+            mode=security.WarningMode.Burglar,
+            strobe=security.Strobe.No_strobe,
+            level=security.SirenLevel.Low_level_sound,
+        )
+        assert kwargs["strobe_duty_cycle"] == 10
+        assert kwargs["strobe_level"] == security.StrobeLevel.High_level_strobe

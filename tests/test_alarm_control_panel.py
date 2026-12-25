@@ -242,3 +242,96 @@ async def reset_alarm_panel(
         security.IasAce.AlarmStatus.No_Alarm,
     )
     cluster.client_command.reset_mock()
+
+
+@patch(
+    "zigpy.zcl.clusters.security.IasAce.client_command",
+    new=AsyncMock(return_value=[sentinel.data, zcl_f.Status.SUCCESS]),
+)
+async def test_alarm_control_panel_keypad_replies(zha_gateway: Gateway) -> None:
+    """Test the replies that tell the keypad what happened to its request."""
+    zigpy_device: ZigbeeDevice = await zigpy_device_from_json(
+        zha_gateway.application_controller,
+        "tests/data/devices/frient-a-s-kepzb-110-0x00020005.json",
+    )
+    zha_device: Device = await join_zigpy_device(zha_gateway, zigpy_device)
+    cluster: security.IasAce = zigpy_device.endpoints[44].out_clusters[
+        security.IasAce.cluster_id
+    ]
+    entity: AlarmControlPanel = zha_device.platform_entities[
+        (
+            Platform.ALARM_CONTROL_PANEL,
+            f"{zigpy_device.ieee}-44-{security.IasAce.cluster_id}",
+        )
+    ]
+    entity.code_required_arm_actions = True
+
+    arm_mode = security.IasAce.ArmMode
+    commands = security.IasAce.ClientCommandDefs
+    notification = security.IasAce.ArmNotification
+    for mode, code, reply, state in (
+        (
+            arm_mode.Arm_All_Zones,
+            "0000",
+            notification.Invalid_Arm_Disarm_Code,
+            AlarmState.DISARMED,
+        ),
+        (
+            arm_mode.Arm_All_Zones,
+            "4321",
+            notification.All_Zones_Armed,
+            AlarmState.ARMED_AWAY,
+        ),
+        (
+            arm_mode.Arm_Day_Home_Only,
+            "4321",
+            notification.Only_Day_Home_Zones_Armed,
+            AlarmState.ARMED_HOME,
+        ),
+        (
+            arm_mode.Arm_Night_Sleep_Only,
+            "4321",
+            notification.Only_Night_Sleep_Zones_Armed,
+            AlarmState.ARMED_NIGHT,
+        ),
+        (
+            arm_mode.Disarm,
+            "0000",
+            notification.Invalid_Arm_Disarm_Code,
+            AlarmState.ARMED_NIGHT,
+        ),
+        (
+            arm_mode.Disarm,
+            "4321",
+            notification.All_Zones_Disarmed,
+            AlarmState.DISARMED,
+        ),
+        (
+            arm_mode.Disarm,
+            "4321",
+            notification.Already_Disarmed,
+            AlarmState.DISARMED,
+        ),
+    ):
+        cluster.client_command.reset_mock()
+        cluster.listener_event("cluster_command", 1, 0, [mode, code, 0])
+        await zha_gateway.async_block_till_done()
+        # One reply to the request, then the new panel status
+        arm_response, status_changed = cluster.client_command.await_args_list
+        assert arm_response.args == (commands.arm_response.id, reply)
+        assert status_changed.args[0] == commands.panel_status_changed.id
+        assert entity.state.alarm_state == state
+
+    # the keypad asks for the panel status
+    cluster.client_command.reset_mock()
+    cluster.listener_event("cluster_command", 1, 7, [])
+    await zha_gateway.async_block_till_done()
+    assert [reply.args for reply in cluster.client_command.await_args_list] == [
+        (
+            commands.panel_status_response.id,
+            security.IasAce.PanelStatus.Panel_Disarmed,
+            0,
+            security.IasAce.AudibleNotification.Default_Sound,
+            security.IasAce.AlarmStatus.No_Alarm,
+        )
+    ]
