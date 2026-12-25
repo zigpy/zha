@@ -569,7 +569,6 @@ class OnOffWindowDetectionFunctionConfigurationEntity(ConfigurableAttributeSwitc
     _attribute_name = "window_detection_function"
     _inverter_attribute_name = "window_detection_function_inverter"
     _attr_translation_key = "window_detection_function"
-    _cluster_id = TUYA_MANUFACTURER_CLUSTER
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({TUYA_MANUFACTURER_CLUSTER}),
@@ -584,7 +583,6 @@ class P1MotionTriggerIndicatorSwitch(ConfigurableAttributeSwitch):
     _unique_id_suffix = "trigger_indicator"
     _attribute_name = "trigger_indicator"
     _attr_translation_key = "trigger_indicator"
-    _cluster_id = AQARA_OPPLE_CLUSTER
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({AQARA_OPPLE_CLUSTER}),
@@ -599,7 +597,6 @@ class XiaomiPlugPowerOutageMemorySwitch(ConfigurableAttributeSwitch):
     _unique_id_suffix = "power_outage_memory"
     _attribute_name = "power_outage_memory"
     _attr_translation_key = "power_outage_memory"
-    _cluster_id = AQARA_OPPLE_CLUSTER
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({AQARA_OPPLE_CLUSTER}),
@@ -614,7 +611,6 @@ class HueMotionTriggerIndicatorSwitch(ConfigurableAttributeSwitch):
     _unique_id_suffix = "trigger_indicator"
     _attribute_name = "trigger_indicator"
     _attr_translation_key = "trigger_indicator"
-    _cluster_id = Basic.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({Basic.cluster_id}),
@@ -638,7 +634,6 @@ class TuyaChildLockSwitch(ConfigurableAttributeSwitch):
     _unique_id_suffix = "child_lock"
     _attribute_name = "child_lock"
     _attr_translation_key = "child_lock"
-    _cluster_id = OnOff.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({OnOff.cluster_id}),
@@ -662,7 +657,6 @@ class AqaraThermostatWindowDetection(ConfigurableAttributeSwitch):
     _unique_id_suffix = "window_detection"
     _attribute_name = "window_detection"
     _attr_translation_key = "window_detection"
-    _cluster_id = AQARA_OPPLE_CLUSTER
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({AQARA_OPPLE_CLUSTER}),
@@ -677,7 +671,6 @@ class AqaraThermostatValveDetection(ConfigurableAttributeSwitch):
     _unique_id_suffix = "valve_detection"
     _attribute_name = "valve_detection"
     _attr_translation_key = "valve_detection"
-    _cluster_id = AQARA_OPPLE_CLUSTER
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({AQARA_OPPLE_CLUSTER}),
@@ -692,7 +685,6 @@ class AqaraThermostatChildLock(ConfigurableAttributeSwitch):
     _unique_id_suffix = "child_lock"
     _attribute_name = "child_lock"
     _attr_translation_key = "child_lock"
-    _cluster_id = AQARA_OPPLE_CLUSTER
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({AQARA_OPPLE_CLUSTER}),
@@ -707,7 +699,6 @@ class AqaraHeartbeatIndicator(ConfigurableAttributeSwitch):
     _unique_id_suffix = "heartbeat_indicator"
     _attribute_name = "heartbeat_indicator"
     _attr_translation_key = "heartbeat_indicator"
-    _cluster_id = AQARA_OPPLE_CLUSTER
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({AQARA_OPPLE_CLUSTER}),
@@ -722,7 +713,6 @@ class AqaraLinkageAlarm(ConfigurableAttributeSwitch):
     _unique_id_suffix = "linkage_alarm"
     _attribute_name = "linkage_alarm"
     _attr_translation_key = "linkage_alarm"
-    _cluster_id = AQARA_OPPLE_CLUSTER
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({AQARA_OPPLE_CLUSTER}),
@@ -737,7 +727,6 @@ class AqaraBuzzerManualMute(ConfigurableAttributeSwitch):
     _unique_id_suffix = "buzzer_manual_mute"
     _attribute_name = "buzzer_manual_mute"
     _attr_translation_key = "buzzer_manual_mute"
-    _cluster_id = AQARA_OPPLE_CLUSTER
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({AQARA_OPPLE_CLUSTER}),
@@ -752,7 +741,6 @@ class AqaraBuzzerManualAlarm(ConfigurableAttributeSwitch):
     _unique_id_suffix = "buzzer_manual_alarm"
     _attribute_name = "buzzer_manual_alarm"
     _attr_translation_key = "buzzer_manual_alarm"
-    _cluster_id = AQARA_OPPLE_CLUSTER
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({AQARA_OPPLE_CLUSTER}),
@@ -770,7 +758,6 @@ class WindowCoveringInversionSwitch(ConfigurableAttributeSwitch):
     _unique_id_suffix = "inverted"
     _attribute_name = WindowCovering.AttributeDefs.config_status.name
     _attr_translation_key = "inverted"
-    _cluster_id = WindowCovering.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({WindowCovering.cluster_id}),
@@ -861,7 +848,6 @@ class AqaraE1CurtainMotorHooksLockedSwitch(ConfigurableAttributeSwitch):
     _unique_id_suffix = "hooks_lock"
     _attribute_name = "hooks_lock"
     _attr_translation_key = "hooks_locked"
-    _cluster_id = AQARA_OPPLE_CLUSTER
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({AQARA_OPPLE_CLUSTER}),
@@ -876,8 +862,6 @@ class DanfossExternalOpenWindowDetected(ConfigurableAttributeSwitch):
     _unique_id_suffix = "external_open_window_detected"
     _attribute_name: str = "external_open_window_detected"
     _attr_translation_key: str = "external_window_sensor"
-
-    _cluster_id = Thermostat.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({Thermostat.cluster_id}),
@@ -902,8 +886,6 @@ class DanfossWindowOpenFeature(ConfigurableAttributeSwitch):
     _attribute_name: str = "window_open_feature"
     _attr_translation_key: str = "use_internal_window_detection"
 
-    _cluster_id = Thermostat.cluster_id
-
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({Thermostat.cluster_id}),
         exposed_features=frozenset({DANFOSS_ALLY_THERMOSTAT}),
@@ -926,8 +908,6 @@ class DanfossMountingModeControl(ConfigurableAttributeSwitch):
     _unique_id_suffix = "mounting_mode_control"
     _attribute_name: str = "mounting_mode_control"
     _attr_translation_key: str = "mounting_mode"
-
-    _cluster_id = Thermostat.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({Thermostat.cluster_id}),
@@ -952,8 +932,6 @@ class DanfossRadiatorCovered(ConfigurableAttributeSwitch):
     _attribute_name: str = "radiator_covered"
     _attr_translation_key: str = "prioritize_external_temperature_sensor"
 
-    _cluster_id = Thermostat.cluster_id
-
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({Thermostat.cluster_id}),
         exposed_features=frozenset({DANFOSS_ALLY_THERMOSTAT}),
@@ -977,8 +955,6 @@ class DanfossHeatAvailable(ConfigurableAttributeSwitch):
     _attribute_name: str = "heat_available"
     _attr_translation_key: str = "heat_available"
 
-    _cluster_id = Thermostat.cluster_id
-
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({Thermostat.cluster_id}),
         exposed_features=frozenset({DANFOSS_ALLY_THERMOSTAT}),
@@ -1001,8 +977,6 @@ class DanfossLoadBalancingEnable(ConfigurableAttributeSwitch):
     _unique_id_suffix = "load_balancing_enable"
     _attribute_name: str = "load_balancing_enable"
     _attr_translation_key: str = "use_load_balancing"
-
-    _cluster_id = Thermostat.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({Thermostat.cluster_id}),
@@ -1030,8 +1004,6 @@ class DanfossAdaptationRunSettings(ConfigurableAttributeSwitch):
     _attribute_name: str = "adaptation_run_settings"
     _attr_translation_key: str = "adaptation_run_enabled"
 
-    _cluster_id = Thermostat.cluster_id
-
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({Thermostat.cluster_id}),
         exposed_features=frozenset({DANFOSS_ALLY_THERMOSTAT}),
@@ -1054,7 +1026,6 @@ class SinopeLightDoubleTapFullSwitch(ConfigurableAttributeSwitch):
     _unique_id_suffix = "double_up_full"
     _attribute_name = "double_up_full"
     _attr_translation_key: str = "double_up_full"
-    _cluster_id = SINOPE_MANUFACTURER_CLUSTER
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({SINOPE_MANUFACTURER_CLUSTER}),

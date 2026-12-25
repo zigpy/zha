@@ -74,7 +74,6 @@ class BaseNumber(PlatformEntity, ABC):
     _attr_native_max_value: float
     _attr_native_min_value: float
     _attr_native_step: float | None = None
-    _attr_native_value: float | None
     _attr_native_unit_of_measurement: str | None = None
 
     @property
@@ -412,7 +411,6 @@ class AqaraMotionDetectionInterval(NumberConfigurationEntity):
     _attr_native_max_value: float = 65535
     _attribute_name = "detection_interval"
     _attr_translation_key: str = "detection_interval"
-    _cluster_id = AQARA_OPPLE_CLUSTER
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({AQARA_OPPLE_CLUSTER}),
@@ -429,7 +427,6 @@ class OnOffTransitionTimeConfigurationEntity(NumberConfigurationEntity):
     _attr_native_max_value: float = 0xFFFF
     _attribute_name = "on_off_transition_time"
     _attr_translation_key: str = "on_off_transition_time"
-    _cluster_id = LevelControl.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({LevelControl.cluster_id}),
@@ -477,7 +474,6 @@ class OnLevelConfigurationEntity(NumberConfigurationEntity):
     _attr_native_max_value: float = 0xFF
     _attribute_name = "on_level"
     _attr_translation_key: str = "on_level"
-    _cluster_id = LevelControl.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({LevelControl.cluster_id}),
@@ -493,7 +489,6 @@ class OnTransitionTimeConfigurationEntity(NumberConfigurationEntity):
     _attr_native_max_value: float = 0xFFFE
     _attribute_name = "on_transition_time"
     _attr_translation_key: str = "on_transition_time"
-    _cluster_id = LevelControl.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({LevelControl.cluster_id}),
@@ -509,7 +504,6 @@ class OffTransitionTimeConfigurationEntity(NumberConfigurationEntity):
     _attr_native_max_value: float = 0xFFFE
     _attribute_name = "off_transition_time"
     _attr_translation_key: str = "off_transition_time"
-    _cluster_id = LevelControl.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({LevelControl.cluster_id}),
@@ -526,7 +520,6 @@ class DefaultMoveRateConfigurationEntity(NumberConfigurationEntity):
     _attr_native_max_value: float = 0xFE
     _attribute_name = "default_move_rate"
     _attr_translation_key: str = "default_move_rate"
-    _cluster_id = LevelControl.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({LevelControl.cluster_id}),
@@ -542,7 +535,6 @@ class StartUpCurrentLevelConfigurationEntity(NumberConfigurationEntity):
     _attr_native_max_value: float = 0xFF
     _attribute_name = "start_up_current_level"
     _attr_translation_key: str = "start_up_current_level"
-    _cluster_id = LevelControl.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({LevelControl.cluster_id}),
@@ -558,7 +550,6 @@ class StartUpColorTemperatureConfigurationEntity(NumberConfigurationEntity):
     _attr_native_max_value: float = 500
     _attribute_name = "start_up_color_temperature"
     _attr_translation_key: str = "start_up_color_temperature"
-    _cluster_id = Color.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({Color.cluster_id}),
@@ -633,12 +624,10 @@ class BallastMinLevel(NumberConfigurationEntity):
     """Ballast minimum level configuration entity."""
 
     _unique_id_suffix = "ballast_min_level"
-    _attr_entity_category = EntityCategory.CONFIG
     _attr_native_min_value: float = 0x01
     _attr_native_max_value: float = 0xFE
     _attribute_name = "min_level"
     _attr_translation_key: str = "minimum_dimming_level"
-    _cluster_id = Ballast.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({Ballast.cluster_id}),
@@ -664,12 +653,10 @@ class BallastMaxLevel(NumberConfigurationEntity):
     """Ballast maximum level configuration entity."""
 
     _unique_id_suffix = "ballast_max_level"
-    _attr_entity_category = EntityCategory.CONFIG
     _attr_native_min_value: float = 0x01
     _attr_native_max_value: float = 0xFE
     _attribute_name = "max_level"
     _attr_translation_key: str = "maximum_dimming_level"
-    _cluster_id = Ballast.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({Ballast.cluster_id}),
@@ -687,7 +674,6 @@ class PIROccupiedToUnoccupiedDelayConfigurationEntity(NumberConfigurationEntity)
     _attr_native_unit_of_measurement: str = UnitOfTime.SECONDS
     _attribute_name = "pir_o_to_u_delay"
     _attr_translation_key: str = "pir_o_to_u_delay"
-    _cluster_id = OccupancySensing.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({OccupancySensing.cluster_id}),
@@ -725,7 +711,6 @@ class PIRUnoccupiedToOccupiedDelayConfigurationEntity(NumberConfigurationEntity)
     _attr_native_unit_of_measurement: str = UnitOfTime.SECONDS
     _attribute_name = "pir_u_to_o_delay"
     _attr_translation_key: str = "pir_u_to_o_delay"
-    _cluster_id = OccupancySensing.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({OccupancySensing.cluster_id}),
@@ -737,12 +722,10 @@ class SonoffPresenceSenorTimeout(NumberConfigurationEntity):
     """Configuration of Sonoff sensor presence detection timeout."""
 
     _unique_id_suffix = "presence_detection_timeout"
-    _attr_entity_category = EntityCategory.CONFIG
     _attr_native_min_value: int = 15
     _attr_native_max_value: int = 60
     _attribute_name = "ultrasonic_o_to_u_delay"
     _attr_translation_key: str = "presence_detection_timeout"
-    _cluster_id = OccupancySensing.cluster_id
 
     _attr_mode: NumberMode = NumberMode.BOX
 
@@ -767,13 +750,11 @@ class TimerDurationMinutes(NumberConfigurationEntity):
     """Representation of a ZHA timer duration configuration entity."""
 
     _unique_id_suffix = "timer_duration"
-    _attr_entity_category = EntityCategory.CONFIG
     _attr_native_min_value: float = 0x00
     _attr_native_max_value: float = 0x257
     _attr_native_unit_of_measurement: str = UnitOfTime.MINUTES
     _attribute_name = "timer_duration"
     _attr_translation_key: str = "timer_duration"
-    _cluster_id = TUYA_MANUFACTURER_CLUSTER
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({TUYA_MANUFACTURER_CLUSTER}),
@@ -790,7 +771,6 @@ class TiRouterTransmitPower(NumberConfigurationEntity):
     _attr_native_max_value: float = 20
     _attribute_name = "transmit_power"
     _attr_translation_key: str = "transmit_power"
-    _cluster_id = Basic.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({Basic.cluster_id}),
@@ -813,13 +793,11 @@ class AqaraThermostatAwayTemp(NumberConfigurationEntity):
     """Aqara away preset temperature configuration entity."""
 
     _unique_id_suffix = "away_preset_temperature"
-    _attr_entity_category = EntityCategory.CONFIG
     _attr_native_min_value: float = 5
     _attr_native_max_value: float = 30
     _multiplier: float = 0.01
     _attribute_name = "away_preset_temperature"
     _attr_translation_key: str = "away_preset_temperature"
-    _cluster_id = AQARA_OPPLE_CLUSTER
 
     _attr_mode: NumberMode = NumberMode.SLIDER
     _attr_native_unit_of_measurement: str = UnitOfTemperature.CELSIUS
@@ -841,7 +819,6 @@ class ThermostatLocalTempCalibration(NumberConfigurationEntity):
     _multiplier: float = 0.1
     _attribute_name = "local_temperature_calibration"
     _attr_translation_key: str = "local_temperature_calibration"
-    _cluster_id = Thermostat.cluster_id
 
     _attr_mode: NumberMode = NumberMode.BOX
     _attr_native_unit_of_measurement: str = UnitOfTemperature.CELSIUS
@@ -1048,8 +1025,6 @@ class MaxHeatSetpointLimit(ZCLHeatSetpointLimitEntity):
     _unique_id_suffix = "max_heat_setpoint_limit"
     _attribute_name: str = "max_heat_setpoint_limit"
     _attr_translation_key: str = "max_heat_setpoint_limit"
-    _attr_entity_category = EntityCategory.CONFIG
-    _cluster_id = Thermostat.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({Thermostat.cluster_id}),
@@ -1076,8 +1051,6 @@ class MinHeatSetpointLimit(ZCLHeatSetpointLimitEntity):
     _unique_id_suffix = "min_heat_setpoint_limit"
     _attribute_name: str = "min_heat_setpoint_limit"
     _attr_translation_key: str = "min_heat_setpoint_limit"
-    _attr_entity_category = EntityCategory.CONFIG
-    _cluster_id = Thermostat.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({Thermostat.cluster_id}),
@@ -1105,7 +1078,6 @@ class DanfossExerciseTriggerTime(NumberConfigurationEntity):
     _attr_native_max_value: int = 1439
     _attr_mode: NumberMode = NumberMode.BOX
     _attr_native_unit_of_measurement: str = UnitOfTime.MINUTES
-    _cluster_id = Thermostat.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({Thermostat.cluster_id}),
@@ -1128,7 +1100,6 @@ class DanfossExternalMeasuredRoomSensor(ZCLTemperatureEntity):
     _attr_translation_key: str = "external_temperature_sensor"
     _attr_native_min_value: float = -80
     _attr_native_max_value: float = 35
-    _cluster_id = Thermostat.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({Thermostat.cluster_id}),
@@ -1154,7 +1125,6 @@ class DanfossLoadRoomMean(NumberConfigurationEntity):
     _attr_native_min_value: int = -8000
     _attr_native_max_value: int = 2000
     _attr_mode: NumberMode = NumberMode.BOX
-    _cluster_id = Thermostat.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({Thermostat.cluster_id}),
@@ -1181,7 +1151,6 @@ class DanfossRegulationSetpointOffset(NumberConfigurationEntity):
     _attr_native_max_value: float = 2.5
     _attr_native_step: float = 0.1
     _multiplier = 1 / 10
-    _cluster_id = Thermostat.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({Thermostat.cluster_id}),
@@ -1202,12 +1171,10 @@ class SinopeDimmerOnLevelConfigurationEntity(NumberConfigurationEntity):
     """Representation of a Sinope dimmer switch on level."""
 
     _unique_id_suffix = "on_intensity"
-    _attr_entity_category = EntityCategory.CONFIG
     _attr_native_min_value: float = 1
     _attr_native_max_value: float = 255
     _attribute_name = "on_intensity"
     _attr_translation_key: str = "on_level"
-    _cluster_id = SINOPE_MANUFACTURER_CLUSTER
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({SINOPE_MANUFACTURER_CLUSTER}),
@@ -1220,12 +1187,10 @@ class SinopeLightLEDOnIntensityConfigurationEntity(NumberConfigurationEntity):
     """Representation of a Sinope switch LED on-level brightness."""
 
     _unique_id_suffix = "on_led_intensity"
-    _attr_entity_category = EntityCategory.CONFIG
     _attr_native_min_value: float = 1
     _attr_native_max_value: float = 100
     _attribute_name = "on_led_intensity"
     _attr_translation_key: str = "on_led_intensity"
-    _cluster_id = SINOPE_MANUFACTURER_CLUSTER
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({SINOPE_MANUFACTURER_CLUSTER}),
@@ -1247,12 +1212,10 @@ class SinopeLightLEDOffIntensityConfigurationEntity(NumberConfigurationEntity):
     """Representation of a Sinope switch LED off-level brightness."""
 
     _unique_id_suffix = "off_led_intensity"
-    _attr_entity_category = EntityCategory.CONFIG
     _attr_native_min_value: float = 1
     _attr_native_max_value: float = 100
     _attribute_name = "off_led_intensity"
     _attr_translation_key: str = "off_led_intensity"
-    _cluster_id = SINOPE_MANUFACTURER_CLUSTER
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({SINOPE_MANUFACTURER_CLUSTER}),
