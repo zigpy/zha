@@ -41,6 +41,7 @@ from zha.application.platforms.const import (
     SINOPE_MANUFACTURER_CLUSTER,
     TUYA_MANUFACTURER_CLUSTER,
 )
+from zha.application.platforms.helpers import description_name
 from zha.application.platforms.legacy_quirks import AQARA_OPPLE_CLUSTER
 from zha.application.platforms.light.const import LIGHT_PROFILE_DEVICE_TYPES
 from zha.exceptions import ZHAException
@@ -277,9 +278,22 @@ class BinaryOutputSwitch(ZclPlatformEntity, BaseSwitch):  # type: ignore[misc]
     def recompute_capabilities(self) -> None:
         """Recompute capabilities."""
         super().recompute_capabilities()
-        self._attr_fallback_name = self._cluster.get(
-            BinaryOutput.AttributeDefs.description.name
+        self._attr_fallback_name = description_name(
+            self._cluster.get(BinaryOutput.AttributeDefs.description.name)
         )
+
+    @property
+    def translation_key(self) -> str | None:
+        """Return the translation key.
+
+        A blank ZCL description doesn't name the entity, so it is named after the
+        platform. A key set by a quirk is kept.
+        """
+        if self._attr_translation_key is not None:
+            return self._attr_translation_key
+        if self.fallback_name is None:
+            return "switch"
+        return None
 
     def on_add(self) -> None:
         """Run when entity is added."""

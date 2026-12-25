@@ -42,7 +42,7 @@ from zha.application.platforms.const import (
     SMARTTHINGS_ACCELERATION_CLUSTER,
     TUYA_MANUFACTURER_CLUSTER,
 )
-from zha.application.platforms.helpers import validate_device_class
+from zha.application.platforms.helpers import description_name, validate_device_class
 from zha.application.platforms.legacy_quirks import AQARA_OPPLE_CLUSTER
 from zha.quirks import DANFOSS_ALLY_THERMOSTAT
 
@@ -321,12 +321,17 @@ class BinaryInputWithDescription(BinarySensor):
     def recompute_capabilities(self) -> None:
         """Recompute capabilities."""
         super().recompute_capabilities()
-        self._attr_fallback_name = self._cluster.get(
-            BinaryInputCluster.AttributeDefs.description.name
+        self._attr_fallback_name = description_name(
+            self._cluster.get(BinaryInputCluster.AttributeDefs.description.name)
         )
 
     def _is_supported(self) -> bool:
-        if self._cluster.get(BinaryInputCluster.AttributeDefs.description.name) is None:
+        if (
+            description_name(
+                self._cluster.get(BinaryInputCluster.AttributeDefs.description.name)
+            )
+            is None
+        ):
             return False
 
         return super()._is_supported()
@@ -364,7 +369,9 @@ class BinaryInput(BinarySensor):
     def _is_supported(self) -> bool:
         # Prefer to use the "WithDescription" variant above
         if (
-            self._cluster.get(BinaryInputCluster.AttributeDefs.description.name)
+            description_name(
+                self._cluster.get(BinaryInputCluster.AttributeDefs.description.name)
+            )
             is not None
         ):
             return False

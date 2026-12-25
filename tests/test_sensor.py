@@ -1040,6 +1040,85 @@ async def test_analog_input_complex(zha_gateway: Gateway) -> None:
     assert entity.state.suggested_display_precision == 2
 
 
+@pytest.mark.parametrize("description", ["", "  "])
+@pytest.mark.parametrize(
+    ("application_type", "device_class", "translation_key"),
+    [
+        (None, None, "analog_input"),
+        (
+            int(ApplicationType(group=0, type=AnalogInputType.Temp_Degrees_C, index=0)),
+            SensorDeviceClass.TEMPERATURE,
+            None,
+        ),
+    ],
+)
+async def test_analog_input_blank_description(
+    zha_gateway: Gateway,
+    description: str,
+    application_type: int | None,
+    device_class: SensorDeviceClass | None,
+    translation_key: str | None,
+) -> None:
+    """Test a blank description doesn't name an analog input sensor."""
+    zigpy_dev = await zigpy_device_from_json(
+        zha_gateway.application_controller,
+        "tests/data/devices/isilentllc-masterbed-light-controller.json",
+    )
+
+    analog_input = zigpy_dev.endpoints[2].analog_input
+    analog_input.update_attribute(AnalogInput.AttributeDefs.description.id, description)
+    if application_type is not None:
+        analog_input.update_attribute(
+            AnalogInput.AttributeDefs.application_type.id, application_type
+        )
+
+    zha_dev = await join_zigpy_device(zha_gateway, zigpy_dev)
+    entity = get_entity(
+        zha_dev, platform=Platform.SENSOR, exact_entity_type=AnalogInputSensor
+    )
+
+    assert entity.state.fallback_name is None
+    assert entity.state.device_class == device_class
+    assert entity.state.translation_key == translation_key
+
+
+@pytest.mark.parametrize(
+    ("description", "fallback_name"), [("", None), ("Bed level", "Bed level")]
+)
+async def test_analog_input_quirk_translation_key(
+    zha_gateway: Gateway, description: str, fallback_name: str | None
+) -> None:
+    """Test a translation key set by a quirk is kept, with or without description."""
+    zigpy_dev = await zigpy_device_from_json(
+        zha_gateway.application_controller,
+        "tests/data/devices/isilentllc-masterbed-light-controller.json",
+    )
+
+    registry = DeviceRegistry()
+    (
+        QuirkBuilder(zigpy_dev.manufacturer, zigpy_dev.model)
+        .change_entity_metadata(
+            endpoint_id=2,
+            cluster_id=AnalogInput.cluster_id,
+            new_translation_key="custom_analog_input",
+        )
+        .add_to_registry(registry)
+    )
+    zigpy_dev = registry.resolve(zigpy_dev)
+
+    zigpy_dev.endpoints[2].analog_input.update_attribute(
+        AnalogInput.AttributeDefs.description.id, description
+    )
+
+    zha_dev = await join_zigpy_device(zha_gateway, zigpy_dev)
+    entity = get_entity(
+        zha_dev, platform=Platform.SENSOR, exact_entity_type=AnalogInputSensor
+    )
+
+    assert entity.state.fallback_name == fallback_name
+    assert entity.state.translation_key == "custom_analog_input"
+
+
 @pytest.mark.parametrize("resolution", [0.0, float("inf")])
 async def test_analog_input_bogus_resolution(
     zha_gateway: Gateway, resolution: float

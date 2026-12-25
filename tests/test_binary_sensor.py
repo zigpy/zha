@@ -34,6 +34,7 @@ from zha.application.gateway import Gateway
 from zha.application.platforms import PlatformEntity
 from zha.application.platforms.binary_sensor import (
     Accelerometer,
+    BinaryInput,
     BinarySensor,
     IASZone,
     Occupancy,
@@ -218,6 +219,26 @@ async def test_binary_sensor_general(
     await zha_gateway.async_block_till_done()
     assert entity.fallback_name == "Binary Input"
     assert entity.translation_key is None
+
+
+@pytest.mark.parametrize("description", ["", "  "])
+async def test_binary_sensor_general_blank_description(
+    zha_gateway: Gateway, description: str
+) -> None:
+    """Test a blank description counts as no description."""
+    zigpy_device = create_mock_zigpy_device(
+        zha_gateway, DEVICE_GENERAL, manufacturer="DevManuf", model="DevModel"
+    )
+
+    cluster = getattr(zigpy_device.endpoints[1], "binary_input")
+    cluster.PLUGGED_ATTR_READS = {"description": description, "present_value": 1}
+    update_attribute_cache(cluster)
+    zha_device = await join_zigpy_device(zha_gateway, zigpy_device)
+    entity: PlatformEntity = find_entity(zha_device, Platform.BINARY_SENSOR)
+
+    assert type(entity) is BinaryInput
+    assert entity.fallback_name is None
+    assert entity.translation_key == "binary_input"
 
 
 async def test_smarttthings_multi(
