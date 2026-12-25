@@ -13,13 +13,7 @@ from typing import TYPE_CHECKING, Any
 from zigpy.profiles import zha
 from zigpy.profiles.zha import PROFILE_ID as ZHA_PROFILE_ID
 from zigpy.profiles.zll import PROFILE_ID as ZLL_PROFILE_ID
-from zigpy.zcl import (
-    AttributeReadEvent,
-    AttributeReportedEvent,
-    AttributeUpdatedEvent,
-    AttributeWrittenEvent,
-    ReportingConfig,
-)
+from zigpy.zcl import ReportingConfig
 from zigpy.zcl.clusters.closures import (
     Shade as ShadeCluster,
     WindowCovering,
@@ -32,6 +26,7 @@ from zha.application import Platform
 from zha.application.helpers import safe_read
 from zha.application.platforms import (
     AttrConfig,
+    AttributeEvent,
     BaseEntityState,
     ClusterConfig,
     ClusterMatch,
@@ -257,17 +252,7 @@ class Cover(BaseCover, ZclPlatformEntity):
     def on_add(self) -> None:
         """Run when entity is added."""
         super().on_add()
-        for event_type in (
-            AttributeReadEvent,
-            AttributeReportedEvent,
-            AttributeUpdatedEvent,
-            AttributeWrittenEvent,
-        ):
-            self._on_remove_callbacks.append(
-                self._cluster.on_event(
-                    event_type.event_type, self.handle_attribute_updated
-                )
-            )
+        self._listen_to_attribute_events(self._cluster, self.handle_attribute_updated)
         self._on_remove_callbacks.extend(
             (self._clear_lift_transition, self._clear_tilt_transition)
         )
@@ -588,13 +573,7 @@ class Cover(BaseCover, ZclPlatformEntity):
             return
         self._determine_cover_state(refresh=True)
 
-    def handle_attribute_updated(
-        self,
-        event: AttributeReadEvent
-        | AttributeReportedEvent
-        | AttributeUpdatedEvent
-        | AttributeWrittenEvent,
-    ) -> None:
+    def handle_attribute_updated(self, event: AttributeEvent) -> None:
         """Handle position updates from the WindowCovering cluster.
 
         The previous position is retained for use in state determination.
@@ -867,29 +846,13 @@ class Shade(BaseCover, ZclPlatformEntity):
 
     def on_add(self) -> None:
         """Run when entity is added."""
-        for event_type in (
-            AttributeReadEvent,
-            AttributeReportedEvent,
-            AttributeUpdatedEvent,
-            AttributeWrittenEvent,
-        ):
-            self._on_remove_callbacks.append(
-                self._on_off_cluster.on_event(
-                    event_type.event_type, self.handle_attribute_updated
-                )
-            )
+        self._listen_to_attribute_events(
+            self._on_off_cluster, self.handle_attribute_updated
+        )
         if self._level_cluster is not None:
-            for event_type in (
-                AttributeReadEvent,
-                AttributeReportedEvent,
-                AttributeUpdatedEvent,
-                AttributeWrittenEvent,
-            ):
-                self._on_remove_callbacks.append(
-                    self._level_cluster.on_event(
-                        event_type.event_type, self.handle_level_attribute_updated
-                    )
-                )
+            self._listen_to_attribute_events(
+                self._level_cluster, self.handle_level_attribute_updated
+            )
 
     @property
     def state(self) -> CoverEntityState:
@@ -932,25 +895,13 @@ class Shade(BaseCover, ZclPlatformEntity):
         """Return True if shade is closed."""
         return None if self._is_open is None else not self._is_open
 
-    def handle_attribute_updated(
-        self,
-        event: AttributeReadEvent
-        | AttributeReportedEvent
-        | AttributeUpdatedEvent
-        | AttributeWrittenEvent,
-    ) -> None:
+    def handle_attribute_updated(self, event: AttributeEvent) -> None:
         """Set open/closed state."""
         if event.attribute_id == OnOff.AttributeDefs.on_off.id:
             self._is_open = event.value
             self.maybe_emit_state_changed_event()
 
-    def handle_level_attribute_updated(
-        self,
-        event: AttributeReadEvent
-        | AttributeReportedEvent
-        | AttributeUpdatedEvent
-        | AttributeWrittenEvent,
-    ) -> None:
+    def handle_level_attribute_updated(self, event: AttributeEvent) -> None:
         """Set the reported position."""
         if event.attribute_id == LevelControl.AttributeDefs.current_level.id:
             self._position = self._zcl_level_to_ha_position(event.value)

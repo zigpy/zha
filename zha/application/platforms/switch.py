@@ -10,13 +10,7 @@ from typing import TYPE_CHECKING, Any, cast
 from zigpy import types as t
 from zigpy.profiles import zha, zll
 import zigpy.zcl
-from zigpy.zcl import (
-    AttributeReadEvent,
-    AttributeReportedEvent,
-    AttributeUpdatedEvent,
-    AttributeWrittenEvent,
-    ReportingConfig,
-)
+from zigpy.zcl import ReportingConfig
 from zigpy.zcl.clusters.closures import ConfigStatus, WindowCovering, WindowCoveringMode
 from zigpy.zcl.clusters.general import Basic, BinaryOutput, OnOff
 from zigpy.zcl.clusters.hvac import Thermostat
@@ -26,6 +20,7 @@ from zha.application import Platform
 from zha.application.helpers import safe_read, write_attributes_safe
 from zha.application.platforms import (
     AttrConfig,
+    AttributeEvent,
     BaseEntity,
     BaseEntityState,
     ClusterConfig,
@@ -196,17 +191,7 @@ class Switch(ZclPlatformEntity, BaseSwitch):  # type: ignore[misc]
     def on_add(self) -> None:
         """Run when entity is added."""
         super().on_add()
-        for event_type in (
-            AttributeReadEvent,
-            AttributeReportedEvent,
-            AttributeUpdatedEvent,
-            AttributeWrittenEvent,
-        ):
-            self._on_remove_callbacks.append(
-                self._cluster.on_event(
-                    event_type.event_type, self.handle_attribute_updated
-                )
-            )
+        self._listen_to_attribute_events(self._cluster, self.handle_attribute_updated)
 
     def _is_supported(self) -> bool:
         if self._cluster.is_attribute_unsupported(self._attribute_name):
@@ -219,13 +204,7 @@ class Switch(ZclPlatformEntity, BaseSwitch):  # type: ignore[misc]
 
         return super()._is_supported()
 
-    def handle_attribute_updated(
-        self,
-        event: AttributeReadEvent
-        | AttributeReportedEvent
-        | AttributeUpdatedEvent
-        | AttributeWrittenEvent,
-    ) -> None:
+    def handle_attribute_updated(self, event: AttributeEvent) -> None:
         """Handle state update from cluster."""
         if event.attribute_name == self._attribute_name:
             self.maybe_emit_state_changed_event()
@@ -284,17 +263,7 @@ class BinaryOutputSwitch(ZclPlatformEntity, BaseSwitch):  # type: ignore[misc]
     def on_add(self) -> None:
         """Run when entity is added."""
         super().on_add()
-        for event_type in (
-            AttributeReadEvent,
-            AttributeReportedEvent,
-            AttributeUpdatedEvent,
-            AttributeWrittenEvent,
-        ):
-            self._on_remove_callbacks.append(
-                self._cluster.on_event(
-                    event_type.event_type, self.handle_attribute_updated
-                )
-            )
+        self._listen_to_attribute_events(self._cluster, self.handle_attribute_updated)
 
     @property
     def is_on(self) -> bool:
@@ -318,13 +287,7 @@ class BinaryOutputSwitch(ZclPlatformEntity, BaseSwitch):  # type: ignore[misc]
         )
         self.maybe_emit_state_changed_event()
 
-    def handle_attribute_updated(
-        self,
-        event: AttributeReadEvent
-        | AttributeReportedEvent
-        | AttributeUpdatedEvent
-        | AttributeWrittenEvent,
-    ) -> None:
+    def handle_attribute_updated(self, event: AttributeEvent) -> None:
         """Handle state update from cluster."""
         if event.attribute_name == BinaryOutput.AttributeDefs.present_value.name:
             self.maybe_emit_state_changed_event()
@@ -454,17 +417,7 @@ class ConfigurableAttributeSwitch(ZclPlatformEntity):
     def on_add(self) -> None:
         """Run when entity is added."""
         super().on_add()
-        for event_type in (
-            AttributeReadEvent,
-            AttributeReportedEvent,
-            AttributeUpdatedEvent,
-            AttributeWrittenEvent,
-        ):
-            self._on_remove_callbacks.append(
-                self._cluster.on_event(
-                    event_type.event_type, self.handle_attribute_updated
-                )
-            )
+        self._listen_to_attribute_events(self._cluster, self.handle_attribute_updated)
 
     def _is_supported(self) -> bool:
         if (
@@ -512,13 +465,7 @@ class ConfigurableAttributeSwitch(ZclPlatformEntity):
             val = bool(self._cluster.get(self._attribute_name))
         return (not val) if self.inverted else val
 
-    def handle_attribute_updated(
-        self,
-        event: AttributeReadEvent
-        | AttributeReportedEvent
-        | AttributeUpdatedEvent
-        | AttributeWrittenEvent,
-    ) -> None:
+    def handle_attribute_updated(self, event: AttributeEvent) -> None:
         """Handle state update from cluster."""
         if event.attribute_name == self._attribute_name:
             self.maybe_emit_state_changed_event()
