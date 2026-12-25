@@ -1970,6 +1970,17 @@ async def test_group_member_assume_state(zha_gateway: Gateway) -> None:
     assert device_1_light_entity.state.brightness == 50
     assert device_2_light_entity.state.brightness == 100
 
+    with patch(
+        "zigpy.zcl.clusters.lighting.Color.request",
+        new=AsyncMock(return_value=[sentinel.data, zcl_f.Status.SUCCESS]),
+    ):
+        await entity.async_turn_on(xy_color=(0.3, 0.4))
+        assert device_1_light_entity.state.color_mode == ColorMode.XY
+
+        await entity.async_turn_on(color_temp=300)
+        assert device_1_light_entity.state.color_temp == 300
+        assert device_1_light_entity.state.color_mode == ColorMode.COLOR_TEMP
+
 
 @patch(
     "zigpy.zcl.clusters.general.LevelControl.request",
