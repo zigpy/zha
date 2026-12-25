@@ -426,10 +426,11 @@ class BaseSharedLight(BaseLight):
         # If we need to pause attribute report parsing, we'll do so here.
         # After successful calls, we later start a timer to unset the flag after
         # transition_time.
-        # - On an error on the first move to level call, we unset the flag immediately
-        #   if no previous timer is running.
-        # - On an error on subsequent calls, we start the transition timer,
+        # - On an error on the first call, or on the final move to level call after
+        #   setting a color, the flag is unset immediately (in the `finally` below).
+        # - On an error on the other calls, we start the transition timer,
         #   as a brightness call might have come through.
+        # Commands can overlap, only the newest one unsets the flag or starts the timer.
         if set_transition_flag:
             self.async_transition_set_flag()
         transition_command = self._transition_command
@@ -450,10 +451,13 @@ class BaseSharedLight(BaseLight):
                 transition_command=transition_command,
             )
         finally:
-            # If the task was cancelled (e.g. by a mode: restart automation) before
-            # the transition timer was started, clean up the transitioning flag so
-            # the light does not get stuck in a transitioning state indefinitely.
-            self._async_cleanup_transition_if_stuck(set_transition_flag)
+            # If the command failed or the task was cancelled (e.g. by a mode: restart
+            # automation) before the transition timer was started, clean up the
+            # transitioning flag so the light does not get stuck in a transitioning
+            # state indefinitely.
+            self._async_cleanup_transition_if_stuck(
+                set_transition_flag, transition_command
+            )
 
     async def _async_turn_on_impl(  # noqa: C901
         self,
@@ -530,11 +534,6 @@ class BaseSharedLight(BaseLight):
             )
             t_log["move_to_level_with_on_off"] = result
             if result[1] is not Status.SUCCESS:
-                # First 'move to level' call failed, so if the transitioning delay
-                # isn't running from a previous call,
-                # the flag can be unset immediately
-                if set_transition_flag and not self._transition_listener:
-                    self.async_transition_complete()
                 self.debug("turned on: %s", t_log)
                 return
             # Currently only setting it to "on", as the correct level state will
@@ -550,11 +549,6 @@ class BaseSharedLight(BaseLight):
                 new_color_provided_while_off,
                 t_log,
             ):
-                # Color calls before on/level calls failed,
-                # so if the transitioning delay isn't running from a previous call,
-                # the flag can be unset immediately
-                if set_transition_flag and not self._transition_listener:
-                    self.async_transition_complete()
                 self.debug("turned on: %s", t_log)
                 return
 
@@ -571,10 +565,6 @@ class BaseSharedLight(BaseLight):
             )
             t_log["move_to_level_with_on_off"] = result
             if result[1] is not Status.SUCCESS:
-                # First 'move to level' call failed, so if the transitioning delay
-                # isn't running from a previous call, the flag can be unset immediately
-                if set_transition_flag and not self._transition_listener:
-                    self.async_transition_complete()
                 self.debug("turned on: %s", t_log)
                 return
             self._state = bool(level)
@@ -627,11 +617,7 @@ class BaseSharedLight(BaseLight):
             )
             t_log["move_to_level_if_color"] = result
             if result[1] is not Status.SUCCESS:
-                # Second 'move to level' call failed; the light is on but at the
-                # wrong brightness. If no previous timer is running, unset the flag
-                # immediately so attribute reports are not ignored indefinitely.
-                if set_transition_flag and not self._transition_listener:
-                    self.async_transition_complete()
+                # The light is on but at the wrong brightness
                 self.debug("turned on: %s", t_log)
                 return
             self._state = bool(level)
@@ -742,9 +728,12 @@ class BaseSharedLight(BaseLight):
 
             self.maybe_emit_state_changed_event()
         finally:
-            # If the task was cancelled before the transition timer was started,
-            # clean up the transitioning flag so the light does not get stuck.
-            self._async_cleanup_transition_if_stuck(set_transition_flag)
+            # If the command raised or the task was cancelled before the transition
+            # timer was started, clean up the transitioning flag so the light does
+            # not get stuck.
+            self._async_cleanup_transition_if_stuck(
+                set_transition_flag, transition_command
+            )
 
     async def async_handle_color_commands(
         self,
@@ -816,17 +805,14 @@ class BaseSharedLight(BaseLight):
     ) -> None:
         """Start a timer to unset _transitioning_individual after transition_time.
 
-        If necessary. `command` is the `_transition_command` of the caller.
+        If necessary. `command` is the `_transition_command` of the caller: when a newer
+        command has been sent since, the timer is left to that one.
         """
-        if not transition_time:
-            return
-        # Commands can overlap and be answered in any order: the timer of the newest counts
-        if self._transition_listener and command != self._transition_command:
+        if not transition_time or command != self._transition_command:
             return
         # For longer transitions, we want to extend the timer a bit more
         if transition_time >= DEFAULT_LONG_TRANSITION_TIME:
             transition_time += DEFAULT_EXTRA_TRANSITION_DELAY_LONG
-        self._async_unsub_transition_listener()
         self.debug("starting transitioning timer for %s", transition_time)
         self._transition_listener = asyncio.get_running_loop().call_later(
             transition_time,
@@ -843,12 +829,18 @@ class BaseSharedLight(BaseLight):
             with contextlib.suppress(ValueError):
                 self._tracked_handles.remove(self._transition_listener)
 
-    def _async_cleanup_transition_if_stuck(self, guarded: bool) -> None:
+    def _async_cleanup_transition_if_stuck(self, guarded: bool, command: int) -> None:
         """Call async_transition_complete if the flag is set but no timer is running.
 
-        Used in finally blocks to handle task cancellation gracefully.
+        Used in finally blocks to handle failed commands and task cancellation. The flag
+        is left alone when a newer command has been sent since `command`.
         """
-        if guarded and self._transitioning_individual and not self._transition_listener:
+        if (
+            guarded
+            and command == self._transition_command
+            and self._transitioning_individual
+            and not self._transition_listener
+        ):
             self.async_transition_complete()
 
     def async_transition_complete(self, _=None) -> None:

@@ -5,12 +5,14 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Awaitable, Callable, Iterable
 import contextlib
 import logging
 from typing import Any
 from unittest.mock import AsyncMock, call, patch, sentinel
 
 import pytest
+from zigpy.exceptions import DeliveryError
 from zigpy.profiles import zha
 from zigpy.zcl.clusters import general, lighting
 import zigpy.zcl.foundation as zcl_f
@@ -2102,41 +2104,84 @@ async def test_turn_on_during_off_transition(zha_gateway: Gateway) -> None:
     assert bool(entity.state.on) is False
 
 
+def delayed_replies(
+    replies: Iterable[tuple[float, zcl_f.Status | BaseException]],
+) -> Callable[..., Awaitable[list[Any]]]:
+    """Answer each request after its delay, with its status or by raising."""
+    remaining = iter(replies)
+
+    async def request(*args, **kwargs) -> list[Any]:
+        delay, result = next(remaining)
+        await asyncio.sleep(delay)
+        if isinstance(result, BaseException):
+            raise result
+        return [sentinel.data, result]
+
+    return request
+
+
 @pytest.mark.parametrize(
     ("transitions", "replies"),
     [
         # The longer transition is the second one
-        ((1, 8), (0.1, 0.1)),
+        ((1, 8), ((0.1, zcl_f.Status.SUCCESS), (0.1, zcl_f.Status.SUCCESS))),
         # The shorter one is, and is answered first
-        ((8, 1), (0.5, 0.1)),
+        ((8, 1), ((0.5, zcl_f.Status.SUCCESS), (0.1, zcl_f.Status.SUCCESS))),
+        # The second is answered after the first transition is over
+        ((1, 8), ((0.1, zcl_f.Status.SUCCESS), (3, zcl_f.Status.SUCCESS))),
+        # The first fails while the second is not answered yet
+        ((1, 8), ((0.1, zcl_f.Status.FAILURE), (0.5, zcl_f.Status.SUCCESS))),
+        ((1, 8), ((0.1, DeliveryError("Failed")), (0.5, zcl_f.Status.SUCCESS))),
+        # The first is cancelled while the second is not answered yet
+        ((1, 8), ((0.1, asyncio.CancelledError()), (0.5, zcl_f.Status.SUCCESS))),
     ],
 )
 async def test_overlapping_turn_on_keeps_last_transition(
     zha_gateway: Gateway,
     transitions: tuple[int, int],
-    replies: tuple[float, float],
+    replies: tuple[tuple[float, zcl_f.Status | BaseException], ...],
 ) -> None:
     """Of two overlapping turn on calls, the last one's transition time counts."""
     zigpy_device = create_mock_zigpy_device(zha_gateway, LIGHT_LEVEL)
     zha_device = await join_zigpy_device(zha_gateway, zigpy_device)
     entity = get_entity(zha_device, platform=Platform.LIGHT)
-    reply_delays = iter(replies)
-
-    async def slow_request(*args, **kwargs):
-        await asyncio.sleep(next(reply_delays))
-        return [sentinel.data, zcl_f.Status.SUCCESS]
 
     with patch(
-        "zigpy.zcl.clusters.general.LevelControl.request", side_effect=slow_request
+        "zigpy.zcl.clusters.general.LevelControl.request",
+        side_effect=delayed_replies(replies),
     ):
-        await asyncio.gather(
+        results = await asyncio.gather(
             entity.async_turn_on(brightness=100, transition=transitions[0]),
             entity.async_turn_on(brightness=200, transition=transitions[1]),
+            return_exceptions=True,
         )
+    # Only the first one raises, if any
+    assert results[1] is None
 
     await asyncio.sleep(transitions[1] - 0.5)
     assert entity.is_transitioning
     await asyncio.sleep(2)
+    assert not entity.is_transitioning
+
+
+async def test_overlapping_turn_on_last_fails(zha_gateway: Gateway) -> None:
+    """If the last of two overlapping calls fails, the light stops transitioning."""
+    zigpy_device = create_mock_zigpy_device(zha_gateway, LIGHT_LEVEL)
+    zha_device = await join_zigpy_device(zha_gateway, zigpy_device)
+    entity = get_entity(zha_device, platform=Platform.LIGHT)
+
+    with patch(
+        "zigpy.zcl.clusters.general.LevelControl.request",
+        side_effect=delayed_replies(
+            ((0.1, zcl_f.Status.SUCCESS), (0.5, zcl_f.Status.FAILURE))
+        ),
+    ):
+        first = asyncio.create_task(entity.async_turn_on(brightness=100, transition=8))
+        second = asyncio.create_task(entity.async_turn_on(brightness=200, transition=8))
+        await first
+        assert entity.is_transitioning
+        await second
+
     assert not entity.is_transitioning
 
 
