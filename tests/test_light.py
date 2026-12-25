@@ -2752,3 +2752,95 @@ async def test_group_member_change_recomputes_member_capabilities(
     assert get_group_entity(zha_group, platform=Platform.LIGHT) is entity
     assert entity._GROUP_SUPPORTS_EXECUTE_IF_OFF is True
     assert entity._DEFAULT_MIN_TRANSITION_TIME == 0
+
+
+@patch(
+    "zigpy.zcl.clusters.general.LevelControl.request",
+    new=AsyncMock(return_value=[sentinel.data, zcl_f.Status.SUCCESS]),
+)
+@patch(
+    "zigpy.zcl.clusters.general.OnOff.request",
+    new=AsyncMock(return_value=[sentinel.data, zcl_f.Status.SUCCESS]),
+)
+async def test_group_turn_on_does_not_send_off_transition_placeholder(
+    zha_gateway: Gateway,
+) -> None:
+    """A faded turn-off must not make the next turn-on send level 1.
+
+    Level 1 is stored so the group matches a bulb after a fade to 0. Move to
+    Level with On/Off to that level leaves the bulb off, which is what a motion
+    turn-on was sending when the group had no saved brightness.
+    """
+
+    coordinator = await coordinator_mock(zha_gateway)
+    device_light_1 = await device_light_1_mock(zha_gateway)
+    device_light_2 = await device_light_2_mock(zha_gateway)
+
+    zha_gateway.coordinator_zha_device = coordinator
+    coordinator._zha_gateway = zha_gateway
+    device_light_1._zha_gateway = zha_gateway
+    device_light_2._zha_gateway = zha_gateway
+
+    members = [
+        GroupMemberReference(ieee=device_light_1.ieee, endpoint_id=1),
+        GroupMemberReference(ieee=device_light_2.ieee, endpoint_id=1),
+    ]
+    zha_group: Group = await zha_gateway.async_create_zigpy_group("Test Group", members)
+    await zha_gateway.async_block_till_done()
+
+    entity: GroupEntity = get_group_entity(zha_group, platform=Platform.LIGHT)
+    level_cluster = zha_group.zigpy_group.endpoint[general.LevelControl.cluster_id]
+
+    # The state captured before the lights failed to come on: off from a
+    # transition, no saved brightness, placeholder level 1.
+    entity._state = False
+    entity._brightness = None
+    entity._off_brightness = None
+    entity._off_with_transition = False
+    await entity.async_turn_off(transition=1)
+    await zha_gateway.async_block_till_done()
+    assert entity.state.off_with_transition is True
+    assert entity.state.off_brightness is None
+    assert entity._brightness == 1
+
+    level_cluster.request.reset_mock()
+    await entity.async_turn_on(transition=0.5)
+    await zha_gateway.async_block_till_done()
+    assert level_cluster.request.call_count == 1
+    assert level_cluster.request.call_args == call(
+        False,
+        level_cluster.commands_by_name["move_to_level_with_on_off"].id,
+        level_cluster.commands_by_name["move_to_level_with_on_off"].schema,
+        level=254,
+        transition_time=5,
+        expect_reply=True,
+        manufacturer=None,
+    )
+
+    await asyncio.sleep(2)
+    await zha_gateway.async_block_till_done()
+
+    # A real saved level is still restored.
+    entity._state = True
+    entity._brightness = 200
+    entity._off_with_transition = False
+    await entity.async_turn_off(transition=1)
+    await zha_gateway.async_block_till_done()
+    assert entity.state.off_with_transition is True
+    assert entity.state.off_brightness == 200
+
+    level_cluster.request.reset_mock()
+    await entity.async_turn_on(transition=0.5)
+    await zha_gateway.async_block_till_done()
+    assert level_cluster.request.call_args == call(
+        False,
+        level_cluster.commands_by_name["move_to_level_with_on_off"].id,
+        level_cluster.commands_by_name["move_to_level_with_on_off"].schema,
+        level=200,
+        transition_time=5,
+        expect_reply=True,
+        manufacturer=None,
+    )
+
+    await asyncio.sleep(2)
+    await zha_gateway.async_block_till_done()
