@@ -2752,3 +2752,94 @@ async def test_group_member_change_recomputes_member_capabilities(
     assert get_group_entity(zha_group, platform=Platform.LIGHT) is entity
     assert entity._GROUP_SUPPORTS_EXECUTE_IF_OFF is True
     assert entity._DEFAULT_MIN_TRANSITION_TIME == 0
+
+
+@patch(
+    "zigpy.zcl.clusters.general.LevelControl.request",
+    new=AsyncMock(return_value=[sentinel.data, zcl_f.Status.SUCCESS]),
+)
+@patch(
+    "zigpy.zcl.clusters.general.OnOff.request",
+    new=AsyncMock(return_value=[sentinel.data, zcl_f.Status.SUCCESS]),
+)
+async def test_group_member_refresh_requested_during_refresh(
+    zha_gateway: Gateway,
+) -> None:
+    """Test that a group command during a member refresh refreshes the members again.
+
+    Without `group_members_assume_state`, the group polls its members after each
+    command. A command sent while that refresh is still polling must not be dropped,
+    or the members polled before the command keep their old state.
+    """
+
+    coordinator = await coordinator_mock(zha_gateway)
+    device_light_1 = await device_light_1_mock(zha_gateway)
+    device_light_2 = await device_light_2_mock(zha_gateway)
+
+    zha_gateway.config.config.light_options.group_members_assume_state = False
+
+    zha_gateway.coordinator_zha_device = coordinator
+    coordinator._zha_gateway = zha_gateway
+    device_light_1._zha_gateway = zha_gateway
+    device_light_2._zha_gateway = zha_gateway
+
+    members = [
+        GroupMemberReference(ieee=device_light_1.ieee, endpoint_id=1),
+        GroupMemberReference(ieee=device_light_2.ieee, endpoint_id=1),
+    ]
+    zha_group: Group = await zha_gateway.async_create_zigpy_group("Test Group", members)
+    await zha_gateway.async_block_till_done()
+
+    entity: GroupEntity = get_group_entity(zha_group, platform=Platform.LIGHT)
+    member_1 = get_entity(device_light_1, platform=Platform.LIGHT)
+    member_2 = get_entity(device_light_2, platform=Platform.LIGHT)
+    on_off_1 = device_light_1.device.endpoints[1].on_off
+    on_off_2 = device_light_2.device.endpoints[1].on_off
+
+    for cluster in (on_off_1, on_off_2):
+        cluster.PLUGGED_ATTR_READS = {"on_off": 0}
+        await send_attributes_report(
+            zha_gateway, cluster, {general.OnOff.AttributeDefs.on_off.id: 0}
+        )
+    await asyncio.sleep(4)
+    await zha_gateway.async_block_till_done()
+    assert bool(member_1.state.on) is False
+    assert bool(member_2.state.on) is False
+    assert bool(entity.state.on) is False
+
+    # the second member answers the refresh's poll only when released
+    release = asyncio.Event()
+    read_raw_2 = on_off_2.read_attributes_raw.side_effect
+
+    async def delayed_read(*args: Any, **kwargs: Any) -> Any:
+        await release.wait()
+        return await read_raw_2(*args, **kwargs)
+
+    on_off_2.read_attributes_raw.side_effect = delayed_read
+
+    # turn the group on: when its transition ends, the refresh polls the first
+    # member, then waits for the second
+    for cluster in (on_off_1, on_off_2):
+        cluster.PLUGGED_ATTR_READS = {"on_off": 1}
+    await entity.async_turn_on()
+    await asyncio.sleep(2)
+    assert not entity.is_transitioning
+    assert entity._debounced_member_refresh._execute_lock.locked()
+    assert bool(member_1.state.on) is True
+
+    # turn the group off while that refresh is still running
+    for cluster in (on_off_1, on_off_2):
+        cluster.PLUGGED_ATTR_READS = {"on_off": 0}
+    await entity.async_turn_off()
+    await asyncio.sleep(2)
+    assert not entity.is_transitioning
+    assert entity._debounced_member_refresh._execute_lock.locked()
+
+    release.set()
+    await asyncio.sleep(4)
+    await zha_gateway.async_block_till_done()
+
+    # the members are refreshed after the off command too
+    assert bool(member_2.state.on) is False
+    assert bool(member_1.state.on) is False
+    assert bool(entity.state.on) is False
