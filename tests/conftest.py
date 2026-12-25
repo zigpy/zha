@@ -6,7 +6,6 @@ from contextlib import contextmanager
 import functools
 import gc
 import logging
-import os
 import reprlib
 import threading
 import time
@@ -30,7 +29,6 @@ from zigpy.zcl.clusters.general import Basic, Groups
 from zigpy.zcl.foundation import Status
 import zigpy.zdo.types as zdo_t
 
-from zha.application import Platform
 from zha.application.gateway import Gateway
 from zha.application.helpers import (
     AlarmControlPanelOptions,
@@ -40,14 +38,11 @@ from zha.application.helpers import (
     ZHAConfiguration,
     ZHAData,
 )
-from zha.async_ import ZHAJob
 from zha.quirks import DEVICE_REGISTRY
 
 FIXTURE_GRP_ID = 0x1001
 FIXTURE_GRP_NAME = "fixture group"
 COUNTER_NAMES = ["counter_1", "counter_2", "counter_3"]
-INSTANCES: list[Gateway] = []
-_LOGGER = logging.getLogger(__name__)
 
 
 class _FakeApp(ControllerApplication):
@@ -134,43 +129,8 @@ def preserve_quirk_registry() -> Generator[None, None, None]:
         yield
 
 
-@pytest.fixture(autouse=True)
-def expected_lingering_tasks() -> bool:
-    """Temporary ability to bypass test failures.
-
-    Parametrize to True to bypass the pytest failure.
-    @pytest.mark.parametrize("expected_lingering_tasks", [True])
-
-    This should be removed when all lingering tasks have been cleaned up.
-    """
-    return False
-
-
-@pytest.fixture(autouse=True)
-def expected_lingering_timers() -> bool:
-    """Temporary ability to bypass test failures.
-
-    Parametrize to True to bypass the pytest failure.
-    @pytest.mark.parametrize("expected_lingering_timers", [True])
-
-    This should be removed when all lingering timers have been cleaned up.
-    """
-    current_test = os.getenv("PYTEST_CURRENT_TEST")
-    if (
-        current_test
-        and current_test.startswith("tests/components/")
-        and current_test.split("/")[2] not in {platform.value for platform in Platform}
-    ):
-        # As a starting point, we ignore non-platform components
-        return True
-    return False
-
-
 @pytest_asyncio.fixture(autouse=True)
-async def verify_cleanup(
-    expected_lingering_tasks: bool,  # pylint: disable=redefined-outer-name
-    expected_lingering_timers: bool,  # pylint: disable=redefined-outer-name
-) -> AsyncGenerator[None, None]:
+async def verify_cleanup() -> AsyncGenerator[None, None]:
     """Verify that the test has cleaned up resources correctly."""
     event_loop = asyncio.get_running_loop()
     threads_before = frozenset(threading.enumerate())
@@ -179,43 +139,17 @@ async def verify_cleanup(
 
     await event_loop.shutdown_default_executor()
 
-    if len(INSTANCES) >= 2:
-        count = len(INSTANCES)
-        for inst in INSTANCES:
-            inst.stop()
-        pytest.exit(f"Detected non stopped instances ({count}), aborting test run")
-
-    # Warn and clean-up lingering tasks and timers
-    # before moving on to the next test.
     current_task = asyncio.current_task()
-    tasks = {
-        task
-        for task in asyncio.all_tasks(event_loop) - tasks_before
-        if task is not current_task
-    }
-    for task in tasks:
-        if expected_lingering_tasks:
-            _LOGGER.warning("Lingering task after test %r", task)
-        else:
+    for task in asyncio.all_tasks(event_loop) - tasks_before:
+        if task is not current_task:
             pytest.fail(f"Lingering task after test {task!r}")
-        task.cancel()
-    if tasks:
-        await asyncio.wait(tasks)
 
     for handle in event_loop._scheduled:
         if not handle.cancelled():
             with long_repr_strings():
-                if expected_lingering_timers:
-                    _LOGGER.warning("Lingering timer after test %r", handle)
-                elif handle._args and isinstance(job := handle._args[-1], ZHAJob):
-                    if job.cancel_on_shutdown:
-                        continue
-                    pytest.fail(f"Lingering timer after job {job!r}")
-                else:
-                    pytest.fail(f"Lingering timer after test {handle!r}")
-                handle.cancel()
+                pytest.fail(f"Lingering timer after test {handle!r}")
 
-    # Verify no threads where left behind.
+    # Verify no threads were left behind.
     threads = frozenset(threading.enumerate()) - threads_before
     for thread in threads:
         assert isinstance(thread, threading._DummyThread) or thread.name.startswith(
@@ -346,7 +280,6 @@ class TestGateway:
             await self.zha_gateway.async_initialize()
             await self.zha_gateway.async_block_till_done()
             await self.zha_gateway.async_initialize_devices_and_entities()
-            INSTANCES.append(self.zha_gateway)
 
         return self.zha_gateway
 
@@ -354,7 +287,6 @@ class TestGateway:
         self, exc_type: Exception, exc_value: str, traceback: TracebackType
     ) -> None:
         """Shutdown the ZHA gateway."""
-        INSTANCES.remove(self.zha_gateway)
         with looptime.enabled():
             await self.zha_gateway.shutdown()
             await asyncio.sleep(0)

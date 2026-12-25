@@ -186,15 +186,6 @@ def make_zcl_header(
     return zcl_f.ZCLHeader(frc, tsn=tsn, command_id=command_id)
 
 
-def reset_clusters(clusters: list[zigpy.zcl.Cluster]) -> None:
-    """Reset mocks on cluster."""
-    for cluster in clusters:
-        cluster.bind.reset_mock()
-        cluster.configure_reporting.reset_mock()
-        cluster.configure_reporting_multiple.reset_mock()
-        cluster.write_attributes.reset_mock()
-
-
 def find_entity(device: Device, platform: Platform) -> PlatformEntity:
     """Find an entity for the specified platform on the given device."""
     for entity in device.platform_entities.values():
@@ -334,31 +325,6 @@ async def group_entity_availability_test(
     await zha_gateway.async_block_till_done()
 
     assert entity.state.available is True
-
-
-def signature_from_json(signature: dict[str, Any]) -> dict[str, Any]:
-    """Convert a signature from diagnostics JSON back into zigpy's format."""
-    result = {k: v for k, v in signature.items() if k != "endpoints"}
-    result["endpoints"] = {}
-
-    for epid, ep in signature["endpoints"].items():
-        endpoint = {}
-
-        if "profile_id" in ep:
-            endpoint["profile_id"] = int(ep["profile_id"], 16)
-
-        if "device_type" in ep:
-            endpoint["device_type"] = int(ep["device_type"], 16)
-
-        if "input_clusters" in ep:
-            endpoint["input_clusters"] = [int(c, 16) for c in ep["input_clusters"]]
-
-        if "output_clusters" in ep:
-            endpoint["output_clusters"] = [int(c, 16) for c in ep["output_clusters"]]
-
-        result["endpoints"][int(epid)] = endpoint
-
-    return result
 
 
 def zigpy_device_from_device_data(  # noqa: C901

@@ -1889,9 +1889,6 @@ async def test_group_member_assume_state(zha_gateway: Gateway) -> None:
     zha_gateway.config.config.light_options.group_members_assume_state = True
 
     zha_gateway.coordinator_zha_device = coordinator
-    coordinator._zha_gateway = zha_gateway
-    device_light_1._zha_gateway = zha_gateway
-    device_light_2._zha_gateway = zha_gateway
 
     member_ieee_addresses = [device_light_1.ieee, device_light_2.ieee]
     members = [
@@ -2422,9 +2419,6 @@ async def test_group_state_ignores_unavailable_members(zha_gateway: Gateway) -> 
     device_light_2 = await device_light_2_mock(zha_gateway)
 
     zha_gateway.coordinator_zha_device = coordinator
-    coordinator._zha_gateway = zha_gateway
-    device_light_1._zha_gateway = zha_gateway
-    device_light_2._zha_gateway = zha_gateway
 
     members = [
         GroupMemberReference(ieee=device_light_1.ieee, endpoint_id=1),
@@ -2508,10 +2502,6 @@ async def test_group_member_change_during_off_transition(
     zha_gateway.config.config.light_options.group_members_assume_state = False
 
     zha_gateway.coordinator_zha_device = coordinator
-    coordinator._zha_gateway = zha_gateway
-    device_light_1._zha_gateway = zha_gateway
-    device_light_2._zha_gateway = zha_gateway
-    device_light_3._zha_gateway = zha_gateway
 
     members = [
         GroupMemberReference(ieee=device_light_1.ieee, endpoint_id=1),
@@ -2609,10 +2599,6 @@ async def test_group_member_added_during_transition_counts_after_it(
     device_light_3 = await device_light_3_mock(zha_gateway)
 
     zha_gateway.coordinator_zha_device = coordinator
-    coordinator._zha_gateway = zha_gateway
-    device_light_1._zha_gateway = zha_gateway
-    device_light_2._zha_gateway = zha_gateway
-    device_light_3._zha_gateway = zha_gateway
 
     members = [
         GroupMemberReference(ieee=device_light_1.ieee, endpoint_id=1),
@@ -2692,10 +2678,6 @@ async def test_group_member_change_recomputes_member_capabilities(
     device_light_3 = await device_light_3_mock(zha_gateway)
 
     zha_gateway.coordinator_zha_device = coordinator
-    coordinator._zha_gateway = zha_gateway
-    device_light_1._zha_gateway = zha_gateway
-    device_light_2._zha_gateway = zha_gateway
-    device_light_3._zha_gateway = zha_gateway
 
     # lights 1 and 3 execute color commands while off, the Sengled light 2 doesn't
     for device in (device_light_1, device_light_3):
