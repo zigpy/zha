@@ -133,6 +133,12 @@ def preserve_quirk_registry() -> Generator[None, None, None]:
 async def verify_cleanup() -> AsyncGenerator[None, None]:
     """Verify that the test has cleaned up resources correctly."""
     event_loop = asyncio.get_running_loop()
+
+    # The clock would start at 0, and all timers expire once the real time is used again
+    event_loop.setup_looptime(start=time.monotonic)
+    # With the default of 1 ns, timers would never expire after 194 days of uptime
+    event_loop._clock_resolution = 1e-6
+
     threads_before = frozenset(threading.enumerate())
     tasks_before = asyncio.all_tasks(event_loop)
     yield
@@ -322,4 +328,4 @@ def pytest_collection_modifyitems(config, items):
     """Add the looptime marker to all tests except the test_async.py file."""
     for item in items:
         if "test_async_.py" not in item.nodeid:
-            item.add_marker(pytest.mark.looptime(start=time.monotonic))
+            item.add_marker(pytest.mark.looptime)
