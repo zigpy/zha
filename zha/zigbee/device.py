@@ -322,6 +322,15 @@ class RouteInfo:
 
 
 @dataclass(kw_only=True, frozen=True)
+class DeliveryInfo:
+    """How the requests sent to a device fared since startup."""
+
+    delivered: int
+    delivered_after_retry: int
+    failed: int
+
+
+@dataclass(kw_only=True, frozen=True)
 class EndpointNameInfo:
     """Describes an endpoint name."""
 
@@ -338,6 +347,7 @@ class ExtendedDeviceInfo(DeviceInfo):
     routes: list[RouteInfo]
     endpoint_names: list[EndpointNameInfo]
     child_devices: list[ChildDevice] = dataclasses.field(default_factory=list)
+    delivery: DeliveryInfo | None = None
 
 
 class BaseDevice[ZigpyDeviceT: ZigpyBaseDevice](LogMixin, EventBase):
@@ -1589,6 +1599,23 @@ class ZigbeeDevice(BaseDevice[ZigpyDevice]):
             ],
             endpoint_names=names,
             child_devices=list(self._child_devices.values()),
+            delivery=self.delivery_info,
+        )
+
+    @property
+    def delivery_info(self) -> DeliveryInfo | None:
+        """Return how the requests sent to this device fared, if zigpy counts them.
+
+        A weak or flaky route to this device shows up here: its requests need
+        retries or fail while its signal still looks fine.
+        """
+        counters = getattr(self._zigpy_device, "delivery_counters", None)
+        if counters is None:
+            return None
+        return DeliveryInfo(
+            delivered=counters["delivered"].value,
+            delivered_after_retry=counters["delivered_after_retry"].value,
+            failed=counters["failed"].value,
         )
 
     async def async_configure(self) -> None:
