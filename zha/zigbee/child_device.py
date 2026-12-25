@@ -131,6 +131,10 @@ CHILD_DEVICE_ALLOWLIST: Final[tuple[ChildDeviceMatch, ...]] = (
         ),
     ),
     ChildDeviceMatch(
+        manufacturers=frozenset({"3A Smart Home DE"}),
+        models=frozenset({"LXN59-2S7LX1.0"}),
+    ),
+    ChildDeviceMatch(
         manufacturers=frozenset({"AEOTEC"}), models=frozenset({"ZGA003", "ZGA004"})
     ),
     ChildDeviceMatch(
