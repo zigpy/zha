@@ -237,7 +237,8 @@ async def test_gateway_startup_cancelled(
                 await init_task
 
     assert zha_gateway.shutdown.await_count == 1
-    assert app_shutdown.await_count == 1
+    # zigpy also shuts down by itself if its startup is cancelled
+    app_shutdown.assert_awaited()
     assert zha_gateway.application_controller is None
     assert zigpy_app_controller._watchdog_task.cancelled()
 
