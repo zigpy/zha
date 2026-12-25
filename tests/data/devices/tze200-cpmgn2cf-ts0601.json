@@ -981,7 +981,7 @@
         "fan_mode": "auto",
         "max_temp": 30.0,
         "min_temp": 7.0,
-        "supported_features": 401,
+        "supported_features": 273,
         "fan_modes": null,
         "preset_modes": [
           "none",
