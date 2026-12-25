@@ -22,6 +22,7 @@ from tests.common import (
     join_zigpy_device,
     send_attributes_report,
     update_attribute_cache,
+    zigpy_device_from_json,
 )
 from zha.application import Platform
 from zha.application.gateway import Gateway
@@ -756,3 +757,28 @@ async def test_number_engineering_units(
     entity: PlatformEntity = get_entity(zha_device, platform=Platform.NUMBER)
 
     assert entity.state.native_unit_of_measurement == unit
+
+
+@pytest.mark.parametrize(
+    "file_name",
+    [
+        "lumi-lumi-motion-ac02.json",
+        "lumi-lumi-motion-agl04-0x00000019.json",
+    ],
+)
+async def test_aqara_motion_detection_interval_range(
+    zha_gateway: Gateway, file_name: str
+) -> None:
+    """Test the whole detection interval range fits the device's uint8 attribute."""
+    zigpy_device = await zigpy_device_from_json(
+        zha_gateway.application_controller, f"tests/data/devices/{file_name}"
+    )
+    zha_device = await join_zigpy_device(zha_gateway, zigpy_device)
+    entity = get_entity(
+        zha_device, platform=Platform.NUMBER, qualifier="detection_interval"
+    )
+
+    for value in (entity.state.native_min_value, entity.state.native_max_value):
+        await entity.async_set_native_value(value)
+        await zha_gateway.async_block_till_done()
+        assert entity.state.native_value == value

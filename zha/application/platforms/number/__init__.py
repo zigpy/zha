@@ -409,7 +409,7 @@ class AqaraMotionDetectionInterval(NumberConfigurationEntity):
 
     _unique_id_suffix = "detection_interval"
     _attr_native_min_value: float = 2
-    _attr_native_max_value: float = 65535
+    _attr_native_max_value: float = 0xFE  # uint8, 0xFF is its non-value
     _attribute_name = "detection_interval"
     _attr_translation_key: str = "detection_interval"
     _cluster_id = AQARA_OPPLE_CLUSTER
