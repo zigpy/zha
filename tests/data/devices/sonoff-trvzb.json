@@ -401,7 +401,7 @@
         "unique_id": "ab:cd:ef:12:4d:04:9a:8f-1",
         "migrate_unique_ids": [],
         "platform": "climate",
-        "class_name": "Thermostat",
+        "class_name": "SonoffTRVZBThermostat",
         "translation_key": "thermostat",
         "translation_placeholders": null,
         "device_class": null,
@@ -432,6 +432,7 @@
         "preset_modes": [],
         "hvac_modes": [
           "off",
+          "auto",
           "heat"
         ],
         "sys_mode": "[4]/heat",
