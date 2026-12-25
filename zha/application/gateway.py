@@ -432,12 +432,17 @@ class Gateway(AsyncUtilMixin, EventBase):
         _LOGGER.debug("completed fetching current state for mains powered devices")
 
     async def async_initialize_devices_and_entities(self) -> None:
-        """Initialize devices and load entities."""
+        """Fetch the state of mains powered devices and then allow polling.
 
-        _LOGGER.debug("Initializing all devices from Zigpy cache")
-        await asyncio.gather(
-            *(dev.async_initialize(from_cache=True) for dev in self.devices.values())
-        )
+        The devices and their entities were already initialized from the zigpy cache by
+        `load_devices`.
+        """
+
+        # A counter only exists once the radio library counts something. Messages received
+        # while the devices were loading can add some, handle those messages first.
+        await asyncio.sleep(0)
+        assert self.coordinator_zha_device is not None
+        await self.coordinator_zha_device.async_initialize(from_cache=True)
 
         async def fetch_updated_state() -> None:
             """Fetch updated state for mains powered devices."""
