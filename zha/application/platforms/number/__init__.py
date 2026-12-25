@@ -74,7 +74,6 @@ class BaseNumber(PlatformEntity, ABC):
     _attr_native_max_value: float
     _attr_native_min_value: float
     _attr_native_step: float | None = None
-    _attr_native_value: float | None
     _attr_native_unit_of_measurement: str | None = None
 
     @property
