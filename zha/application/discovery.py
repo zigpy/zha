@@ -200,6 +200,11 @@ def discover_entities_for_endpoint(endpoint: Endpoint) -> Iterator[ZclPlatformEn
     in_cluster_ids_with_renamed = set(endpoint.zigpy_endpoint.in_clusters)
     out_cluster_ids_with_renamed = set(endpoint.zigpy_endpoint.out_clusters)
 
+    # A cluster ID can be both an input and an output cluster of the endpoint, and the
+    # match below doesn't depend on which of the two led to the entity class: check
+    # each class once, or it would be created twice
+    checked_entity_classes: set[type[ZclPlatformEntity]] = set()
+
     for cluster in itertools.chain(
         endpoint.zigpy_endpoint.in_clusters.values(),
         endpoint.zigpy_endpoint.out_clusters.values(),
@@ -207,6 +212,10 @@ def discover_entities_for_endpoint(endpoint: Endpoint) -> Iterator[ZclPlatformEn
         # To speed up lookups, we key ENTITY_REGISTRY by cluster ID. First, we find all
         # compatible entities and their matching criteria.
         for entity_class in ENTITY_REGISTRY.get(cluster.cluster_id, []):
+            if entity_class in checked_entity_classes:
+                continue
+            checked_entity_classes.add(entity_class)
+
             if entity_class._cluster_match is None:
                 continue
             match = entity_class._cluster_match
