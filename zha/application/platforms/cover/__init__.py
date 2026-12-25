@@ -5,6 +5,8 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 import asyncio
 from collections import deque
+from collections.abc import Iterator
+from contextlib import contextmanager
 import dataclasses
 import functools
 import logging
@@ -202,6 +204,9 @@ class Cover(BaseCover, ZclPlatformEntity):
 
         self._target_lift_position: int | None = None
         self._target_tilt_position: int | None = None
+        # The command that set the current target
+        self._lift_command: object | None = None
+        self._tilt_command: object | None = None
         self._lift_state: CoverState | None = None
         self._tilt_state: CoverState | None = None
         self._lift_position_history: deque[int | None] = deque(
@@ -428,7 +433,22 @@ class Cover(BaseCover, ZclPlatformEntity):
 
         This considers current state of both the lift and tilt axis.
         """
-        if self._lift_state is None or is_lift_update or refresh:
+        # A movement seen in position reports has no target to determine it from again.
+        # A refresh, which may be due to the other axis, leaves it to its own timer.
+        lift_reported = (
+            self._lift_transition_timer is not None
+            and self._target_lift_position is None
+        )
+        tilt_reported = (
+            self._tilt_transition_timer is not None
+            and self._target_tilt_position is None
+        )
+
+        if (
+            self._lift_state is None
+            or is_lift_update
+            or (refresh and not lift_reported)
+        ):
             self._lift_state = self._determine_state(
                 self.current_cover_position,
                 self._target_lift_position,
@@ -436,7 +456,11 @@ class Cover(BaseCover, ZclPlatformEntity):
                 is_lift_update,
                 self._lift_transition_timer is not None,
             )
-        if self._tilt_state is None or is_tilt_update or refresh:
+        if (
+            self._tilt_state is None
+            or is_tilt_update
+            or (refresh and not tilt_reported)
+        ):
             self._tilt_state = self._determine_state(
                 self.current_cover_tilt_position,
                 self._target_tilt_position,
@@ -490,15 +514,40 @@ class Cover(BaseCover, ZclPlatformEntity):
             self._state = self._lift_state or self._tilt_state
         self.maybe_emit_state_changed_event()
 
-    def _set_lift_transition_target(self, target: int) -> None:
-        """Set target position for the tilt transition."""
+    @contextmanager
+    def _lift_transition_target(self, target: int) -> Iterator[None]:
+        """Set the target position for the lift transition while sending its command.
+
+        If the command fails, the target is dropped and the state is determined from
+        the current position. A cover that is still moving shows its direction again
+        with its next position report.
+        """
         self._clear_lift_transition()
         self._target_lift_position = target
+        command = self._lift_command = object()
+        try:
+            yield
+        except BaseException:
+            # A newer command may have replaced this one in the meantime
+            if self._lift_command is command:
+                self._clear_lift_transition(determine_state=True)
+            raise
 
-    def _set_tilt_transition_target(self, target: int) -> None:
-        """Set target position for the tilt transition."""
+    @contextmanager
+    def _tilt_transition_target(self, target: int) -> Iterator[None]:
+        """Set the target position for the tilt transition while sending its command.
+
+        Failures are handled as for the lift transition.
+        """
         self._clear_tilt_transition()
         self._target_tilt_position = target
+        command = self._tilt_command = object()
+        try:
+            yield
+        except BaseException:
+            if self._tilt_command is command:
+                self._clear_tilt_transition(determine_state=True)
+            raise
 
     def _start_lift_transition(self, is_position_update: bool = False) -> None:
         """Start the lift transition."""
@@ -565,6 +614,7 @@ class Cover(BaseCover, ZclPlatformEntity):
     def _clear_lift_transition(self, determine_state: bool = False) -> None:
         """Clear the lift transition."""
         self._target_lift_position = None
+        self._lift_command = None
 
         if self._lift_transition_timer:
             self._lift_transition_timer.cancel()
@@ -578,6 +628,7 @@ class Cover(BaseCover, ZclPlatformEntity):
     def _clear_tilt_transition(self, determine_state: bool = False) -> None:
         """Clear the tilt transition."""
         self._target_tilt_position = None
+        self._tilt_command = None
 
         if self._tilt_transition_timer:
             self._tilt_transition_timer.cancel()
@@ -634,11 +685,10 @@ class Cover(BaseCover, ZclPlatformEntity):
 
     async def async_open_cover(self) -> None:
         """Open the cover."""
-        self._set_lift_transition_target(POSITION_OPEN)
-        res = await self._cluster.up_open()
-        if res[1] is not Status.SUCCESS:
-            self._clear_lift_transition()
-            raise ZHAException(f"Failed to open cover: {res[1]}")
+        with self._lift_transition_target(POSITION_OPEN):
+            res = await self._cluster.up_open()
+            if res[1] is not Status.SUCCESS:
+                raise ZHAException(f"Failed to open cover: {res[1]}")
 
         if self.current_cover_position != POSITION_OPEN:
             self.async_update_state(CoverState.OPENING)
@@ -646,13 +696,12 @@ class Cover(BaseCover, ZclPlatformEntity):
 
     async def async_open_cover_tilt(self) -> None:
         """Open the cover tilt."""
-        self._set_tilt_transition_target(POSITION_OPEN)
-        res = await self._cluster.go_to_tilt_percentage(
-            self._ha_position_to_zcl(POSITION_OPEN)
-        )
-        if res[1] is not Status.SUCCESS:
-            self._clear_tilt_transition()
-            raise ZHAException(f"Failed to open cover tilt: {res[1]}")
+        with self._tilt_transition_target(POSITION_OPEN):
+            res = await self._cluster.go_to_tilt_percentage(
+                self._ha_position_to_zcl(POSITION_OPEN)
+            )
+            if res[1] is not Status.SUCCESS:
+                raise ZHAException(f"Failed to open cover tilt: {res[1]}")
 
         if self.current_cover_tilt_position != POSITION_OPEN:
             self.async_update_state(CoverState.OPENING)
@@ -660,11 +709,10 @@ class Cover(BaseCover, ZclPlatformEntity):
 
     async def async_close_cover(self) -> None:
         """Close the cover."""
-        self._set_lift_transition_target(POSITION_CLOSED)
-        res = await self._cluster.down_close()
-        if res[1] is not Status.SUCCESS:
-            self._clear_lift_transition()
-            raise ZHAException(f"Failed to close cover: {res[1]}")
+        with self._lift_transition_target(POSITION_CLOSED):
+            res = await self._cluster.down_close()
+            if res[1] is not Status.SUCCESS:
+                raise ZHAException(f"Failed to close cover: {res[1]}")
 
         if self.current_cover_position != POSITION_CLOSED:
             self.async_update_state(CoverState.CLOSING)
@@ -672,13 +720,12 @@ class Cover(BaseCover, ZclPlatformEntity):
 
     async def async_close_cover_tilt(self) -> None:
         """Close the cover tilt."""
-        self._set_tilt_transition_target(POSITION_CLOSED)
-        res = await self._cluster.go_to_tilt_percentage(
-            self._ha_position_to_zcl(POSITION_CLOSED)
-        )
-        if res[1] is not Status.SUCCESS:
-            self._clear_tilt_transition()
-            raise ZHAException(f"Failed to close cover tilt: {res[1]}")
+        with self._tilt_transition_target(POSITION_CLOSED):
+            res = await self._cluster.go_to_tilt_percentage(
+                self._ha_position_to_zcl(POSITION_CLOSED)
+            )
+            if res[1] is not Status.SUCCESS:
+                raise ZHAException(f"Failed to close cover tilt: {res[1]}")
 
         if self.current_cover_tilt_position != POSITION_CLOSED:
             self.async_update_state(CoverState.CLOSING)
@@ -689,13 +736,12 @@ class Cover(BaseCover, ZclPlatformEntity):
         assert self.current_cover_position is not None
         target_position = position
 
-        self._set_lift_transition_target(target_position)
-        res = await self._cluster.go_to_lift_percentage(
-            self._ha_position_to_zcl(target_position)
-        )
-        if res[1] is not Status.SUCCESS:
-            self._clear_lift_transition()
-            raise ZHAException(f"Failed to set cover position: {res[1]}")
+        with self._lift_transition_target(target_position):
+            res = await self._cluster.go_to_lift_percentage(
+                self._ha_position_to_zcl(target_position)
+            )
+            if res[1] is not Status.SUCCESS:
+                raise ZHAException(f"Failed to set cover position: {res[1]}")
 
         if target_position != self.current_cover_position:
             self.async_update_state(
@@ -710,13 +756,12 @@ class Cover(BaseCover, ZclPlatformEntity):
         assert self.current_cover_tilt_position is not None
         target_position = tilt_position
 
-        self._set_tilt_transition_target(target_position)
-        res = await self._cluster.go_to_tilt_percentage(
-            self._ha_position_to_zcl(target_position)
-        )
-        if res[1] is not Status.SUCCESS:
-            self._clear_tilt_transition()
-            raise ZHAException(f"Failed to set cover tilt position: {res[1]}")
+        with self._tilt_transition_target(target_position):
+            res = await self._cluster.go_to_tilt_percentage(
+                self._ha_position_to_zcl(target_position)
+            )
+            if res[1] is not Status.SUCCESS:
+                raise ZHAException(f"Failed to set cover tilt position: {res[1]}")
 
         if target_position != self.current_cover_tilt_position:
             self.async_update_state(
