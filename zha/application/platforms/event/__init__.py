@@ -120,6 +120,11 @@ class BaseEvent(PlatformEntity):
                     " it must be an integer of at least 2"
                 )
 
+        # A message from an unavailable device makes it available again, but its
+        # entities only emit that once it has been re-initialized. Emit the state
+        # first, so the event isn't attributed to an unavailable entity.
+        self.maybe_emit_state_changed_event()
+
         self.emit(
             EntityEventTriggeredEvent.event,
             EntityEventTriggeredEvent(
