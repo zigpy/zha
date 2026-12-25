@@ -796,7 +796,7 @@ async def test_mains_startup_polling_selects_online_devices(
 
 
 async def test_rejoining_device_is_configured_again(zha_gateway: Gateway) -> None:
-    """A known device that joins again may have been reset: bind and configure it."""
+    """A known device initialized again may have been reset: bind and configure it."""
     zha_device = await device_light_1_mock(zha_gateway)
     cluster = zha_device.device.endpoints[1].on_off
     cluster.bind.reset_mock()

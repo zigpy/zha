@@ -330,7 +330,7 @@ async def test_siren_default_selects(zha_gateway: Gateway) -> None:
 
     for entity_type, option in (
         (DefaultToneSelectEntity, "Fire"),
-        (DefaultSirenLevelSelectEntity, "Low level sound"),
+        (DefaultSirenLevelSelectEntity, "Very high level sound"),
         (DefaultStrobeSelectEntity, "Strobe"),
         (DefaultStrobeLevelSelectEntity, "Low level strobe"),
     ):
@@ -348,14 +348,14 @@ async def test_siren_default_selects(zha_gateway: Gateway) -> None:
         assert kwargs["warning"] == security.WarningType(
             mode=security.WarningMode.Fire,
             strobe=security.Strobe.Strobe,
-            level=security.SirenLevel.Low_level_sound,
+            level=security.SirenLevel.Very_high_level_sound,
         )
         assert kwargs["strobe_duty_cycle"] == 50
         assert kwargs["strobe_level"] == security.StrobeLevel.Low_level_strobe
 
         await entity.async_turn_on(
             tone=security.WarningMode.Burglar,
-            volume_level=security.SirenLevel.High_level_sound,
+            volume_level=security.SirenLevel.Low_level_sound,
             strobe=security.Strobe.No_strobe,
             strobe_duty_cycle=10,
             strobe_intensity=security.StrobeLevel.High_level_strobe,
@@ -364,7 +364,7 @@ async def test_siren_default_selects(zha_gateway: Gateway) -> None:
         assert kwargs["warning"] == security.WarningType(
             mode=security.WarningMode.Burglar,
             strobe=security.Strobe.No_strobe,
-            level=security.SirenLevel.High_level_sound,
+            level=security.SirenLevel.Low_level_sound,
         )
         assert kwargs["strobe_duty_cycle"] == 10
         assert kwargs["strobe_level"] == security.StrobeLevel.High_level_strobe

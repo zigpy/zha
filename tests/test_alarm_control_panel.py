@@ -267,6 +267,7 @@ async def test_alarm_control_panel_keypad_replies(zha_gateway: Gateway) -> None:
     entity.code_required_arm_actions = True
 
     arm_mode = security.IasAce.ArmMode
+    commands = security.IasAce.ClientCommandDefs
     notification = security.IasAce.ArmNotification
     for mode, code, reply, state in (
         (
@@ -315,16 +316,19 @@ async def test_alarm_control_panel_keypad_replies(zha_gateway: Gateway) -> None:
         cluster.client_command.reset_mock()
         cluster.listener_event("cluster_command", 1, 0, [mode, code, 0])
         await zha_gateway.async_block_till_done()
-        assert cluster.client_command.await_args_list[0].args == (0, reply)
+        # One reply to the request, then the new panel status
+        arm_response, status_changed = cluster.client_command.await_args_list
+        assert arm_response.args == (commands.arm_response.id, reply)
+        assert status_changed.args[0] == commands.panel_status_changed.id
         assert entity.state.alarm_state == state
 
     # the keypad asks for the panel status
     cluster.client_command.reset_mock()
     cluster.listener_event("cluster_command", 1, 7, [])
     await zha_gateway.async_block_till_done()
-    assert cluster.client_command.await_args_list == [
-        call(
-            security.IasAce.ClientCommandDefs.panel_status_response.id,
+    assert [reply.args for reply in cluster.client_command.await_args_list] == [
+        (
+            commands.panel_status_response.id,
             security.IasAce.PanelStatus.Panel_Disarmed,
             0,
             security.IasAce.AudibleNotification.Default_Sound,

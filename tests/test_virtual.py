@@ -59,6 +59,8 @@ async def test_lightlink_coordinator_joins_groups(
     with patch.object(coordinator, "add_to_group", AsyncMock()) as add_to_group:
         await join_zigpy_device(zha_gateway, zigpy_device)
 
+    lightlink = zigpy_device.endpoints[1].lightlink
+    assert lightlink.get_group_identifiers.mock_calls == [call(0)]
     assert add_to_group.mock_calls == expected_calls
 
 

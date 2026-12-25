@@ -2311,11 +2311,12 @@ async def test_turn_on_brightness_level(
 ) -> None:
     """Full brightness (255) is sent as 254, the highest level a device accepts."""
     zha_device, entity = await _dimmable_light(zha_gateway)
+    level_cluster = zha_device.device.endpoints[1].level
+    level_cluster.request.reset_mock()  # shared by all parameters
 
     await entity.async_turn_on(brightness=brightness)
 
-    level_cluster = zha_device.device.endpoints[1].level
-    assert level_cluster.request.mock_calls[-1].kwargs["level"] == level
+    assert [c.kwargs["level"] for c in level_cluster.request.mock_calls] == [level]
     assert entity.state.brightness == level
 
 
