@@ -65,14 +65,12 @@ from zha.quirks import (
 from zha.zigbee.device import (
     BaseDevice,
     Device,
-    DeviceInfo,
     DeviceStatus,
     ExtendedDeviceInfo,
     GreenPowerDevice,
 )
 from zha.zigbee.group import Group, GroupInfo, GroupMemberReference
 
-BLOCK_LOG_TIMEOUT: Final[int] = 60
 SHUT_DOWN_DELAY_S: Final[float] = 0.1
 
 # Valid Zigbee group identifiers, per ZCL R8 section 3.6.1. A device answers
@@ -98,13 +96,6 @@ class DevicePairingStatus(Enum):
     INTERVIEW_COMPLETE = 2
     CONFIGURED = 3
     INITIALIZED = 4
-
-
-@dataclass(kw_only=True, frozen=True)
-class DeviceInfoWithPairingStatus(DeviceInfo):
-    """Information about a device with pairing status."""
-
-    pairing_status: DevicePairingStatus
 
 
 @dataclass(kw_only=True, frozen=True)
@@ -224,7 +215,6 @@ class Gateway(AsyncUtilMixin, EventBase):
         self.coordinator_zha_device: Device | None = None
 
         self.shutting_down: bool = False
-        self._reload_task: asyncio.Task | None = None
 
         self.global_updater: GlobalUpdater = GlobalUpdater(self)
         self._device_availability_checker: DeviceAvailabilityChecker = (
