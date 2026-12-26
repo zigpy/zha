@@ -181,11 +181,20 @@ def convert_zcl_value(value: Any, field_type: Any) -> Any:
 
             value = field_type(new_value)
     elif issubclass(field_type, enum.Enum):
-        value = (
-            field_type[value.replace(" ", "_").split(".", 1)[-1]]
-            if isinstance(value, str)
-            else field_type(value)
-        )
+        if isinstance(value, str):
+            with contextlib.suppress(ValueError):
+                value = int(value, 0)
+
+        if isinstance(value, str):
+            value = field_type[value.replace(" ", "_").split(".", 1)[-1]]
+        else:
+            try:
+                value = field_type(value)
+            except ValueError:
+                # Some enum8 fields (e.g. metering `unit_of_measure`) may not
+                # define a member for every valid value; pass the raw numeric
+                # value through instead of failing.
+                value = int(value)
     elif issubclass(field_type, zigpy.types.SerializableBytes):
         if value.startswith(("b'", 'b"')):
             value = ast.literal_eval(value)
