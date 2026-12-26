@@ -159,6 +159,10 @@ class SomeFlag(t.bitmap8):
         ("value_1", SomeEnum, SomeEnum.value_1),
         ("SomeEnum.value_1", SomeEnum, SomeEnum.value_1),
         (0x12, SomeEnum, SomeEnum.value_1),
+        # Undefined enum values are passed through as raw integers
+        (7, SomeEnum, 7),
+        ("7", SomeEnum, 7),
+        ("0x07", SomeEnum, 7),
         # Flag
         ("flag 1", SomeFlag, SomeFlag.flag_1),
         ("flag_1", SomeFlag, SomeFlag.flag_1),
