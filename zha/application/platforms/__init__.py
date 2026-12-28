@@ -430,31 +430,35 @@ class BaseEntity(LogMixin, EventBase):
     @property
     def state(self) -> BaseEntityState:
         """Return the state of this entity."""
-        return BaseEntityState(
-            unique_id=self.unique_id,
-            migrate_unique_ids=self.migrate_unique_ids,
-            platform=self.PLATFORM,
-            class_name=self.__class__.__name__,
-            fallback_name=self.fallback_name,
-            translation_key=self.translation_key,
-            translation_placeholders=self.translation_placeholders,
-            device_class=self.device_class,
-            state_class=self.state_class,
-            entity_category=self.entity_category,
-            entity_registry_enabled_default=self.entity_registry_enabled_default,
-            enabled=self.enabled,
-            primary=self.primary,
-            extra_state_attribute_names=(
+        return BaseEntityState(**self._base_state_kwargs())
+
+    def _base_state_kwargs(self) -> dict[str, Any]:
+        """Return the arguments to create the base state with."""
+        return {
+            "unique_id": self.unique_id,
+            "migrate_unique_ids": self.migrate_unique_ids,
+            "platform": self.PLATFORM,
+            "class_name": self.__class__.__name__,
+            "fallback_name": self.fallback_name,
+            "translation_key": self.translation_key,
+            "translation_placeholders": self.translation_placeholders,
+            "device_class": self.device_class,
+            "state_class": self.state_class,
+            "entity_category": self.entity_category,
+            "entity_registry_enabled_default": self.entity_registry_enabled_default,
+            "enabled": self.enabled,
+            "primary": self.primary,
+            "extra_state_attribute_names": (
                 frozenset(self._attr_extra_state_attribute_names or ())
                 or EMPTY_FROZENSET
             ),
             # Set by platform entities
-            device_ieee=None,
-            endpoint_id=None,
-            available=None,
+            "device_ieee": None,
+            "endpoint_id": None,
+            "available": None,
             # Set by group entities
-            group_id=None,
-        )
+            "group_id": None,
+        }
 
     def enable(self) -> None:
         """Enable the entity."""
@@ -700,17 +704,16 @@ class PlatformEntity(BaseEntity):
         own attributes directly from the relevant cluster(s).
         """
 
-    @property
-    def state(self) -> BaseEntityState:
-        """Return the state of this entity."""
-        return dataclasses.replace(
-            super().state,
-            device_ieee=self._device.ieee,
-            available=self.available,
-            child_device_id=(
+    def _base_state_kwargs(self) -> dict[str, Any]:
+        """Return the arguments to create the base state with."""
+        return {
+            **super()._base_state_kwargs(),
+            "device_ieee": self._device.ieee,
+            "available": self.available,
+            "child_device_id": (
                 self._child_device.id if self._child_device is not None else None
             ),
-        )
+        }
 
 
 class ZclPlatformEntity(PlatformEntity):
@@ -828,13 +831,12 @@ class ZclPlatformEntity(PlatformEntity):
             endpoint_id=self.endpoint.id,
         )
 
-    @property
-    def state(self) -> BaseEntityState:
-        """Return the state of this entity."""
-        return dataclasses.replace(
-            super().state,
-            endpoint_id=self._endpoint.id,
-        )
+    def _base_state_kwargs(self) -> dict[str, Any]:
+        """Return the arguments to create the base state with."""
+        return {
+            **super()._base_state_kwargs(),
+            "endpoint_id": self._endpoint.id,
+        }
 
 
 class GroupEntity(BaseEntity):
@@ -866,14 +868,13 @@ class GroupEntity(BaseEntity):
             group_id=self.group_id,
         )
 
-    @property
-    def state(self) -> BaseEntityState:
-        """Return the state of this entity."""
-        return dataclasses.replace(
-            super().state,
-            available=self.available,
-            group_id=self.group_id,
-        )
+    def _base_state_kwargs(self) -> dict[str, Any]:
+        """Return the arguments to create the base state with."""
+        return {
+            **super()._base_state_kwargs(),
+            "available": self.available,
+            "group_id": self.group_id,
+        }
 
     @property
     def available(self) -> bool:

@@ -101,7 +101,7 @@ class BaseSwitch(BaseEntity, ABC):
 
 
 @register_entity(OnOff.cluster_id)
-class Switch(ZclPlatformEntity, BaseSwitch):  # type: ignore[misc]
+class Switch(ZclPlatformEntity, BaseSwitch):
     """ZHA switch."""
 
     _attr_translation_key = "switch"
@@ -243,7 +243,7 @@ class Switch(ZclPlatformEntity, BaseSwitch):  # type: ignore[misc]
 
 
 @register_entity(BinaryOutput.cluster_id)
-class BinaryOutputSwitch(ZclPlatformEntity, BaseSwitch):  # type: ignore[misc]
+class BinaryOutputSwitch(ZclPlatformEntity, BaseSwitch):
     """BinaryOutputCluster switch."""
 
     _attr_primary_weight = 10
@@ -342,7 +342,7 @@ class BinaryOutputSwitch(ZclPlatformEntity, BaseSwitch):  # type: ignore[misc]
 
 
 @register_group_entity
-class SwitchGroup(GroupEntity, BaseSwitch):  # type: ignore[misc]
+class SwitchGroup(GroupEntity, BaseSwitch):
     """Representation of a switch group."""
 
     _attr_primary_weight = 10
