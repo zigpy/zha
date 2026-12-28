@@ -55,13 +55,22 @@ async def test_group_events(zha_gateway: Gateway) -> None:
     ]
 
     events: list[GroupEvent] = []
+    topics: list[str] = []
+
+    def subscribe(topic: str) -> None:
+        def listener(event: GroupEvent) -> None:
+            topics.append(topic)
+            events.append(event)
+
+        zha_gateway.on_event(topic, listener)
+
     for event_type in (
         ZHA_GW_MSG_GROUP_ADDED,
         ZHA_GW_MSG_GROUP_MEMBER_ADDED,
         ZHA_GW_MSG_GROUP_MEMBER_REMOVED,
         ZHA_GW_MSG_GROUP_REMOVED,
     ):
-        zha_gateway.on_event(event_type, events.append)
+        subscribe(event_type)
 
     group = await zha_gateway.async_create_zigpy_group("Lights", members)
     light_entity = get_group_entity(group, Platform.LIGHT)
@@ -89,7 +98,10 @@ async def test_group_events(zha_gateway: Gateway) -> None:
     assert {e.platform for e in group_info.members[0].entities.values()} == {
         Platform.LIGHT
     }
+    # Each event is sent to the listeners of its own type
+    assert topics == [event.event for event in events]
     events.clear()
+    topics.clear()
 
     await group.async_remove_members(members[:1])
     groups_cluster = lights[1].device.endpoints[LIGHT_ENDPOINT_ID].groups
@@ -106,6 +118,7 @@ async def test_group_events(zha_gateway: Gateway) -> None:
         (ZHA_GW_MSG_GROUP_MEMBER_REMOVED, []),
         (ZHA_GW_MSG_GROUP_REMOVED, []),
     ]
+    assert topics == [event.event for event in events]
     assert not any(event.group_info.entities for event in events)
 
 

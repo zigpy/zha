@@ -1555,8 +1555,7 @@ async def test_application_controller_options(
 
     await zha_gateway.shutdown()
 
-    # The radio is only started once the devices are loaded. It then gets a network if it
-    # has none
+    # ZHA starts the radio itself, and a network is formed if there is none
     kwargs = new.mock_calls[0].kwargs
     assert kwargs["config"][CONF_NWK_VALIDATE_SETTINGS] is True
     assert kwargs["config"][CONF_DEVICE][CONF_DEVICE_PATH] == "/dev/ttyUSB0"

@@ -1104,10 +1104,12 @@ async def test_bind_to_group_continues_after_failure(zha_gateway: Gateway) -> No
     # Bindings of the ZDO endpoint are ignored
     zdo_binding = ClusterBinding(name="", type=CLUSTER_TYPE_OUT, id=6, endpoint_id=0)
 
+    requested = []
     bound = []
 
     async def request(command, ieee, endpoint_id, cluster_id, destination):
         assert command == zdo_t.ZDOCmd.Bind_req
+        requested.append((endpoint_id, cluster_id))
         if cluster_id == clusters[0]:
             raise TimeoutError
         # The answer arrives after the other request failed
@@ -1118,6 +1120,7 @@ async def test_bind_to_group_continues_after_failure(zha_gateway: Gateway) -> No
     with patch.object(zigpy_dev.zdo, "request", request):
         await zha_device.async_bind_to_group(0x1001, [zdo_binding, *bindings])
 
+    assert requested == [(3, cluster_id) for cluster_id in clusters]
     assert bound == [(3, clusters[1])]
 
 
@@ -1152,8 +1155,8 @@ async def test_device_offline_and_back(zha_gateway: Gateway) -> None:
 
     assert [
         (c.kwargs["allow_cache"], c.kwargs["only_cache"])
-        for c in on_off.read_attributes.mock_calls
-        if c.args and "on_off" in c.args[0]
+        for c in on_off.read_attributes.await_args_list
+        if "on_off" in c.args[0]
     ] == [(False, False)]
     assert availability == [False, True]
     assert len(zha_events) == 1
@@ -1284,7 +1287,7 @@ async def test_extended_device_info(zha_gateway: Gateway) -> None:
         "ON_OFF_SWITCH",
         "unknown None device_type of 0xc001 profile id",
     ]
-    assert info.signature is zha_device.zigbee_signature
+    assert info.signature == zha_device.zigbee_signature
 
 
 async def test_device_automation_triggers(
