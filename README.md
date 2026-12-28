@@ -34,9 +34,15 @@ To bootstrap a development environment for ZHA, follow these steps:
     script/setup
     ```
 
-    It installs [uv](https://docs.astral.sh/uv/) if necessary, creates a virtual environment in `.venv` if none is active, installs the locked dependencies from `uv.lock` with `uv sync`, and installs the pre-commit hooks.
+    Run it with no other virtual environment active. It installs [uv](https://docs.astral.sh/uv/) if necessary, creates a virtual environment in `.venv`, installs the locked dependencies from `uv.lock` with `uv sync`, and installs the pre-commit hooks.
 
-3. If creating new entities or modifying existing ones, unit tests that use device diagnostic files will fail. You can regenerate existing device diagnostic JSON files to incorporate the new entities:
+3. Activate the virtual environment:
+
+    ```shell
+    source .venv/bin/activate
+    ```
+
+4. If creating new entities or modifying existing ones, unit tests that use device diagnostic files will fail. You can regenerate existing device diagnostic JSON files to incorporate the new entities:
 
     ```shell
     python -m tools.regenerate_diagnostics
