@@ -1622,6 +1622,7 @@ class ZigbeeDevice(BaseDevice[ZigpyDevice]):
                     effect_variant=Identify.EffectVariant.Default,
                 ),
                 name=f"({self.nwk},{self.model}) trigger_effect identify",
+                eager_start=True,
             )
 
     def discover_entities(self) -> Iterator[PlatformEntity]:

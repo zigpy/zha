@@ -345,7 +345,9 @@ class Gateway(AsyncUtilMixin, EventBase):
         async with self.application_controller.request_priority(priority):
             yield
 
-    def async_send_in_background(self, request: Awaitable[Any], name: str) -> None:
+    def async_send_in_background(
+        self, request: Awaitable[Any], name: str, eager_start: bool = False
+    ) -> None:
         """Send a request nothing waits for, a failure is only logged.
 
         An exception of an unawaited task would be logged as an error by asyncio, but it
@@ -358,7 +360,7 @@ class Gateway(AsyncUtilMixin, EventBase):
             except (ZigbeeException, TimeoutError) as exc:
                 _LOGGER.debug("Failed to send %s: %r", name, exc)
 
-        self.async_create_task(send(), name=name, eager_start=True)
+        self.async_create_task(send(), name=name, eager_start=eager_start)
 
     def connection_lost(self, exc: Exception) -> None:
         """Handle connection lost event."""

@@ -51,6 +51,37 @@ async def test_alarm_control_panel_asleep(
     assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
 
 
+async def test_alarm_control_panel_default_response_first(zha_gateway: Gateway) -> None:
+    """Test that the default response is not held up by the replies of the panel."""
+    zigpy_device: ZigbeeDevice = await zigpy_device_from_json(
+        zha_gateway.application_controller,
+        "tests/data/devices/frient-a-s-kepzb-110-0x00020005.json",
+    )
+    await join_zigpy_device(zha_gateway, zigpy_device)
+    cluster = zigpy_device.endpoints[44].out_clusters[security.IasAce.cluster_id]
+    arm = security.IasAce.ServerCommandDefs.arm
+
+    with patch.object(zigpy_device, "request", new=AsyncMock()) as request:
+        cluster.handle_message(
+            zcl_f.ZCLHeader.cluster(
+                tsn=0x42,
+                command_id=arm.id,
+                direction=zcl_f.Direction.Client_to_Server,
+            ),
+            arm.schema(security.IasAce.ArmMode.Arm_All_Zones, "4321", 0),
+        )
+        await zha_gateway.async_block_till_done()
+
+    headers = [
+        zcl_f.ZCLHeader.deserialize(c.kwargs["data"])[0] for c in request.mock_calls
+    ]
+    assert [(h.frame_control.is_cluster, h.command_id) for h in headers] == [
+        (False, zcl_f.GeneralCommand.Default_Response),
+        (True, security.IasAce.ClientCommandDefs.arm_response.id),
+        (True, security.IasAce.ClientCommandDefs.panel_status_changed.id),
+    ]
+
+
 @patch(
     "zigpy.zcl.clusters.security.IasAce.client_command",
     new=AsyncMock(return_value=[sentinel.data, zcl_f.Status.SUCCESS]),
