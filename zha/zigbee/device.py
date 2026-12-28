@@ -1616,13 +1616,12 @@ class ZigbeeDevice(BaseDevice[ZigpyDevice]):
             and identify_cluster is not None
             and not self.skip_configuration
         ):
-            self._gateway.async_create_task(
+            self._gateway.async_send_in_background(
                 identify_cluster.trigger_effect(
                     effect_id=Identify.EffectIdentifier.Okay,
                     effect_variant=Identify.EffectVariant.Default,
                 ),
                 name=f"({self.nwk},{self.model}) trigger_effect identify",
-                eager_start=True,
             )
 
     def discover_entities(self) -> Iterator[PlatformEntity]:

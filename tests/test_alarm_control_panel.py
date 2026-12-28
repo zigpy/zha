@@ -1,10 +1,12 @@
 """Test zha alarm control panel."""
 
+import gc
 import logging
 from unittest.mock import AsyncMock, call, patch, sentinel
 
 import pytest
 from zigpy.device import ZigbeeDevice
+from zigpy.exceptions import DeliveryError
 from zigpy.zcl.clusters import security
 import zigpy.zcl.foundation as zcl_f
 
@@ -16,6 +18,37 @@ from zha.application.platforms.alarm_control_panel.const import AlarmState
 from zha.zigbee.device import Device
 
 _LOGGER = logging.getLogger(__name__)
+
+
+@pytest.mark.parametrize("error", [DeliveryError("asleep"), TimeoutError()])
+async def test_alarm_control_panel_asleep(
+    zha_gateway: Gateway,
+    caplog: pytest.LogCaptureFixture,
+    error: Exception,
+) -> None:
+    """Test that failing to reach a sleeping keypad is not logged as an error."""
+    zigpy_device: ZigbeeDevice = await zigpy_device_from_json(
+        zha_gateway.application_controller,
+        "tests/data/devices/frient-a-s-kepzb-110-0x00020005.json",
+    )
+    zha_device: Device = await join_zigpy_device(zha_gateway, zigpy_device)
+    alarm_entity = zha_device.get_entity(Platform.ALARM_CONTROL_PANEL)
+
+    with patch(
+        "zigpy.zcl.clusters.security.IasAce.client_command",
+        new=AsyncMock(side_effect=error),
+    ) as client_command:
+        await alarm_entity.async_alarm_arm_away("4321")
+        await zha_gateway.async_block_till_done()
+
+    assert client_command.await_count == 2
+    assert alarm_entity.state.alarm_state == AlarmState.ARMED_AWAY
+
+    # asyncio logs the exceptions nobody retrieved when it destroys the tasks
+    gc.collect()
+    assert "never retrieved" not in caplog.text
+    assert "Failed to send arm_response" in caplog.text
+    assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
 
 
 @patch(
