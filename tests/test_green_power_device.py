@@ -106,6 +106,36 @@ async def test_green_power_device_creation(zha_gateway: Gateway) -> None:
     assert zha_gateway.devices[zigpy_gpd.ieee] is zha_device
 
 
+async def test_green_power_device_diagnostics(zha_gateway: Gateway) -> None:
+    """Test the diagnostics of a Green Power device."""
+    zigpy_gpd = make_zigpy_gpd(zha_gateway)
+    zigpy_gpd.lqi = 120
+    zigpy_gpd.rssi = -60
+    zha_device = zha_gateway.get_or_create_device(zigpy_gpd)
+
+    assert zha_device.get_diagnostics_json() == {
+        "version": 3,
+        "ieee": str(zigpy_gpd.ieee),
+        "nwk": str(zigpy_gpd.nwk),
+        "friendly_manufacturer": UNKNOWN_MANUFACTURER,
+        "friendly_model": UNKNOWN_MODEL,
+        "name": f"{UNKNOWN_MANUFACTURER} {UNKNOWN_MODEL}",
+        "quirk_applied": False,
+        "quirk_class": "zigpy.device.GreenPowerDevice",
+        "exposes_features": set(),
+        "manufacturer_code": None,
+        "power_source": "Battery or Unknown",
+        "lqi": 120,
+        "rssi": -60,
+        "last_seen": None,
+        "available": True,
+        "device_type": "GreenPower",
+        "active_coordinator": False,
+        "signature": zigpy_gpd.get_signature(),
+        "zha_lib_entities": {},
+    }
+
+
 async def test_green_power_device_properties(zha_gateway: Gateway) -> None:
     """Test the Green Power device property surface."""
     zigpy_gpd = make_zigpy_gpd(zha_gateway)

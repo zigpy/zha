@@ -1,14 +1,16 @@
 """Test zha application helpers."""
 
 from typing import Any
+from unittest.mock import call, patch
 
 import pytest
 import voluptuous as vol
 from zigpy.device import ZigbeeDevice
 from zigpy.profiles import zha
 import zigpy.types as t
-from zigpy.zcl.clusters.general import Basic, Identify, OnOff
+from zigpy.zcl.clusters.general import Basic, Identify, LevelControl, OnOff, Ota
 from zigpy.zcl.clusters.security import IasZone
+import zigpy.zdo.types as zdo_t
 
 from tests.common import (
     SIG_EP_INPUT,
@@ -117,6 +119,39 @@ async def test_get_matched_clusters(
     assert matches[0].target_ep_id == 1
 
     assert not await get_matched_clusters(not_bindable_zha_device, remote_zha_device)
+
+
+async def test_get_matched_clusters_coordinator(zha_gateway: Gateway) -> None:
+    """Test binding a remote to the coordinator."""
+    endpoint = {
+        **REMOTE_ZIGPY_DEVICE[1],
+        # Only the clusters after `Ota` can be bound to another device
+        SIG_EP_OUTPUT: [Ota.cluster_id, LevelControl.cluster_id, OnOff.cluster_id],
+    }
+    remote = await join_zigpy_device(
+        zha_gateway, create_mock_zigpy_device(zha_gateway, {1: endpoint})
+    )
+    coordinator = zha_gateway.coordinator_zha_device
+
+    with patch.object(
+        zha_gateway.application_controller, "get_endpoint_id", side_effect=[2, 3]
+    ) as get_endpoint_id:
+        matches = await get_matched_clusters(remote, coordinator)
+
+    out_clusters = remote.device.endpoints[1].out_clusters
+    assert [match.source_cluster for match in matches] == [
+        out_clusters[LevelControl.cluster_id],
+        out_clusters[OnOff.cluster_id],
+    ]
+    # The radio library decides which of its endpoints receives the commands
+    assert get_endpoint_id.mock_calls == [
+        call(LevelControl.cluster_id, is_server_cluster=True),
+        call(OnOff.cluster_id, is_server_cluster=True),
+    ]
+    assert [match.destination_address for match in matches] == [
+        zdo_t.MultiAddress(addrmode=3, ieee=coordinator.ieee, endpoint=2),
+        zdo_t.MultiAddress(addrmode=3, ieee=coordinator.ieee, endpoint=3),
+    ]
 
 
 class SomeEnum(t.enum8):

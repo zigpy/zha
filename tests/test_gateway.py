@@ -9,7 +9,13 @@ import zoneinfo
 import pytest
 from zhaquirks.builder import QuirkBuilder
 from zigpy.application import ControllerApplication
-from zigpy.config import CONF_NWK, CONF_NWK_COUNTRY_CODE
+from zigpy.config import (
+    CONF_DEVICE,
+    CONF_DEVICE_PATH,
+    CONF_NWK,
+    CONF_NWK_COUNTRY_CODE,
+    CONF_NWK_VALIDATE_SETTINGS,
+)
 from zigpy.profiles import zha
 import zigpy.types
 from zigpy.zcl.clusters import general, lighting, measurement
@@ -44,11 +50,17 @@ from zha.application.gateway import (
     RawDeviceInitializedDeviceInfo,
     RawDeviceInitializedEvent,
 )
-from zha.application.helpers import ZHAData
+from zha.application.helpers import GlobalUpdater, ZHAData
 from zha.application.platforms import GroupEntity
 from zha.application.platforms.light.const import EFFECT_OFF, LightEntityFeature
 from zha.exceptions import ZHAException
-from zha.quirks import DeviceMatch, DeviceRegistry, ModelInfo, QuirkRegistryEntry
+from zha.quirks import (
+    DEVICE_REGISTRY,
+    DeviceMatch,
+    DeviceRegistry,
+    ModelInfo,
+    QuirkRegistryEntry,
+)
 from zha.zigbee.device import Device, DeviceEntityAddedEvent, DeviceEntityRemovedEvent
 from zha.zigbee.group import Group, GroupMemberReference
 
@@ -1522,6 +1534,108 @@ async def test_country_code_passthrough(
     assert (
         app_config.get(CONF_NWK, {}).get(CONF_NWK_COUNTRY_CODE) == expected_country_code
     )
+
+
+async def test_application_controller_options(
+    zha_data: ZHAData, zigpy_app_controller: ControllerApplication
+) -> None:
+    """Test how ZHA creates and starts the application controller."""
+    zha_gateway = Gateway(zha_data)
+
+    with (
+        patch(
+            "bellows.zigbee.application.ControllerApplication.new",
+            return_value=zigpy_app_controller,
+        ) as new,
+        patch.object(
+            zigpy_app_controller, "startup", wraps=zigpy_app_controller.startup
+        ) as startup,
+    ):
+        await zha_gateway.async_initialize()
+
+    await zha_gateway.shutdown()
+
+    # The radio is only started once the devices are loaded. It then gets a network if it
+    # has none
+    kwargs = new.mock_calls[0].kwargs
+    assert kwargs["config"][CONF_NWK_VALIDATE_SETTINGS] is True
+    assert kwargs["config"][CONF_DEVICE][CONF_DEVICE_PATH] == "/dev/ttyUSB0"
+    assert kwargs["auto_form"] is False
+    assert kwargs["start_radio"] is False
+    assert kwargs["device_resolver"] == DEVICE_REGISTRY.resolve
+    assert kwargs["uninitialized_packet_handler"] is (
+        zha_data.config.quirks_configuration.uninitialized_packet_handler
+    )
+    startup.assert_called_once_with(auto_form=True)
+
+    # An explicit setting is kept
+    zha_data.zigpy_config = {CONF_NWK_VALIDATE_SETTINGS: False}
+    _, app_config = Gateway(zha_data).get_application_controller_data()
+    assert app_config[CONF_NWK_VALIDATE_SETTINGS] is False
+
+
+async def test_shutdown_cancels_tasks(zha_gateway: Gateway) -> None:
+    """Test that no task outlives the gateway, also if one of them fails."""
+
+    async def fail_when_cancelled() -> None:
+        try:
+            await asyncio.Future()
+        finally:
+            raise RuntimeError
+
+    tasks = [
+        zha_gateway.async_create_task(asyncio.Event().wait()),
+        # On its own among the background tasks: only the first exception counts
+        zha_gateway.async_create_background_task(fail_when_cancelled(), "background"),
+        zha_gateway.async_create_background_task(
+            asyncio.Event().wait(), "untracked", untracked=True
+        ),
+    ]
+    await asyncio.sleep(0)
+
+    device = create_mock_zigpy_device(zha_gateway, ZIGPY_DEVICE_BASIC)
+    with patch.object(Device, "async_configure", asyncio.Event().wait):
+        zha_gateway.device_initialized(device)
+    tasks.append(zha_gateway._device_init_tasks[device.ieee])
+
+    await zha_gateway.shutdown()
+
+    assert all(task.done() for task in tasks)
+    assert not zha_gateway.devices
+    assert not zha_gateway.groups
+    assert zha_gateway.application_controller is None
+
+
+async def test_device_initialized_again_cancels_first(zha_gateway: Gateway) -> None:
+    """Test that a device that joins again while it is set up is only set up once."""
+    device = create_mock_zigpy_device(zha_gateway, ZIGPY_DEVICE_BASIC)
+    events: list[DeviceFullInitEvent] = []
+    zha_gateway.on_event("device_fully_initialized", events.append)
+
+    with patch.object(Device, "async_configure", asyncio.Event().wait):
+        zha_gateway.device_initialized(device)
+        first_task = zha_gateway._device_init_tasks[device.ieee]
+
+    zha_gateway.device_initialized(device)
+    async with asyncio.timeout(10):
+        await zha_gateway.async_block_till_done()
+
+    assert first_task.cancelled()
+    # Only the first event marks the device as new
+    assert [(e.device_info.pairing_status, e.new_join) for e in events] == [
+        (DevicePairingStatus.CONFIGURED, True),
+        (DevicePairingStatus.INITIALIZED, False),
+    ]
+
+
+async def test_global_updater_continues_after_failure(zha_gateway: Gateway) -> None:
+    """Test that a listener that raises doesn't stop the updates for good."""
+    listener = MagicMock(side_effect=RuntimeError)
+    zha_gateway.global_updater.register_update_listener(listener)
+    zha_gateway.config.allow_polling = True
+
+    await asyncio.sleep(2 * max(GlobalUpdater._REFRESH_INTERVAL) + 1)
+    assert listener.call_count >= 2
 
 
 async def test_gateway_network_scan(zha_gateway: Gateway) -> None:
