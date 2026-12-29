@@ -50,7 +50,7 @@ from zha.application.platforms.light.const import EFFECT_OFF, LightEntityFeature
 from zha.exceptions import ZHAException
 from zha.quirks import DeviceMatch, DeviceRegistry, ModelInfo, QuirkRegistryEntry
 from zha.zigbee.device import Device, DeviceEntityAddedEvent, DeviceEntityRemovedEvent
-from zha.zigbee.group import Group, GroupMemberReference
+from zha.zigbee.group import Group, GroupMember, GroupMemberReference
 
 IEEE_GROUPABLE_DEVICE = "01:2d:6f:00:0a:90:69:e8"
 IEEE_GROUPABLE_DEVICE2 = "02:2d:6f:00:0a:90:69:e8"
@@ -400,6 +400,67 @@ async def test_gateway_group_methods(
 
     assert zha_gateway.get_group(zha_group.group_id) is not None
     assert zha_gateway.get_group(zha_group.group_id) == zha_group
+
+
+async def test_group_clear_caches(zha_gateway: Gateway) -> None:
+    """Test clearing the caches of a group drops the members without building them."""
+    device_light_1 = await device_light_1_mock(zha_gateway)
+    device_light_2 = await device_light_2_mock(zha_gateway)
+
+    zha_group = await zha_gateway.async_create_zigpy_group(
+        "Test Group",
+        [
+            GroupMemberReference(ieee=device_light_1.ieee, endpoint_id=1),
+            GroupMemberReference(ieee=device_light_2.ieee, endpoint_id=1),
+        ],
+    )
+    await zha_gateway.async_block_till_done()
+
+    # both properties are cached
+    members = zha_group.members
+    entity_unique_ids = zha_group.all_member_entity_unique_ids
+    assert len(members) == 2
+    assert zha_group.members is members
+    assert zha_group.all_member_entity_unique_ids is entity_unique_ids
+
+    with patch("zha.zigbee.group.GroupMember", wraps=GroupMember) as group_member:
+        zha_group.clear_caches()
+
+        # nothing is cached anymore, clearing again doesn't build the members
+        zha_group.clear_caches()
+        assert group_member.call_count == 0
+
+        # the members are only built when they are read
+        assert zha_group.members is not members
+        assert group_member.call_count == 2
+
+    assert zha_group.all_member_entity_unique_ids is not entity_unique_ids
+    assert zha_group.all_member_entity_unique_ids == entity_unique_ids
+
+
+async def test_group_state_follows_members(zha_gateway: Gateway) -> None:
+    """Test the state of a group has the current state of its members."""
+    device_light_1 = await device_light_1_mock(zha_gateway)
+    device_light_2 = await device_light_2_mock(zha_gateway)
+
+    zha_group = await zha_gateway.async_create_zigpy_group(
+        "Test Group",
+        [
+            GroupMemberReference(ieee=device_light_1.ieee, endpoint_id=1),
+            GroupMemberReference(ieee=device_light_2.ieee, endpoint_id=1),
+        ],
+    )
+    await zha_gateway.async_block_till_done()
+
+    light = get_entity(device_light_1, platform=Platform.LIGHT)
+    on_off = device_light_1.device.endpoints[1].on_off
+
+    for on in (True, False):
+        on_off.update_attribute(general.OnOff.AttributeDefs.on_off.id, on)
+        await zha_gateway.async_block_till_done()
+
+        members = {member.ieee: member for member in zha_group.state.members}
+        assert members[device_light_1.ieee].entities[light.unique_id].on is on
 
 
 async def test_gateway_create_group_with_id_without_id(zha_gateway: Gateway) -> None:
