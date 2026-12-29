@@ -27,8 +27,11 @@ from zigpy.zcl.clusters.lighting import Color
 from zigpy.zcl.clusters.measurement import CarbonDioxideConcentration
 from zigpy.zcl.foundation import (
     GENERAL_COMMANDS,
+    Attribute,
+    DataTypeId,
     GeneralCommand,
     Status,
+    TypeValue,
     WriteAttributesResponse,
 )
 from zigpy.zcl.helpers import ReportingConfig
@@ -733,6 +736,72 @@ async def test_write_zigbee_attribute(
 
     cluster = zigpy_dev.endpoints[3].on_off
     cluster.write_attributes.reset_mock()
+
+
+@pytest.mark.parametrize(
+    ("manufacturer", "zcl_type"),
+    [
+        # `sensitivity`
+        (0x100B, DataTypeId.uint8),
+        # `physical_contact_o_to_u_delay`
+        (None, DataTypeId.uint16),
+    ],
+)
+async def test_write_zigbee_attribute_shared_id(
+    zha_gateway: Gateway,
+    manufacturer: int | None,
+    zcl_type: DataTypeId,
+) -> None:
+    """Test writing to an attribute ID with a standard and a manufacturer definition."""
+    zigpy_dev = await zigpy_device_from_json(
+        zha_gateway.application_controller,
+        "tests/data/devices/philips-sml001-0x42006bb7.json",
+    )
+    zha_device = await join_zigpy_device(zha_gateway, zigpy_dev)
+
+    cluster = zigpy_dev.endpoints[2].occupancy
+    cluster._write_attributes.reset_mock()
+
+    await zha_device.write_zigbee_attribute(
+        2, cluster.cluster_id, 0x0030, 2, manufacturer=manufacturer
+    )
+
+    assert cluster._write_attributes.mock_calls == [
+        call(
+            [Attribute(0x0030, TypeValue(type=zcl_type, value=2))],
+            manufacturer=manufacturer,
+        )
+    ]
+
+    # Without a manufacturer code, the ID alone is ambiguous
+    cluster._write_attributes.reset_mock()
+    with pytest.raises(KeyError, match="Multiple definitions exist"):
+        await zha_device.write_zigbee_attribute(2, cluster.cluster_id, 0x0030, 2)
+
+    assert cluster._write_attributes.mock_calls == []
+
+
+async def test_write_zigbee_attribute_quirk_ignores_manufacturer(
+    zha_gateway: Gateway,
+) -> None:
+    """Test writing with a code the attribute doesn't have, if the quirk ignores it."""
+    zigpy_dev = await zigpy_device_from_json(
+        zha_gateway.application_controller,
+        "tests/data/devices/tze200-7tdtqgwv-ts0601-0x00000053.json",
+    )
+    zha_device = await join_zigpy_device(zha_gateway, zigpy_dev)
+
+    cluster = zigpy_dev.endpoints[1].tuya_manufacturer
+    attr_def = cluster.AttributeDefs.backlight_mode
+
+    await zha_device.write_zigbee_attribute(
+        1, cluster.cluster_id, attr_def.id, 2, manufacturer=0x1002
+    )
+
+    assert cluster.write_attributes.mock_calls == [
+        call({attr_def.id: attr_def.type(2)}, manufacturer=0x1002)
+    ]
+    assert cluster.get(attr_def) == attr_def.type(2)
 
 
 async def test_issue_cluster_command(

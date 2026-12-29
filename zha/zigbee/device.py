@@ -1730,7 +1730,12 @@ class ZigbeeDevice(BaseDevice[ZigpyDevice]):
                 f" writing attribute {attribute} with value {value}"
             ) from exc
 
-        attr_def = cluster.find_attribute(attribute)
+        # Some quirks accept any manufacturer code when writing, so only use it to choose
+        # between multiple definitions of the same ID
+        attr_def, *others = cluster.find_attributes(attribute)
+        if others:
+            attr_def = cluster.find_attribute(attribute, manufacturer_code=manufacturer)
+
         value = convert_zcl_value(value, attr_def.type)
 
         try:

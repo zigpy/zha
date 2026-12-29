@@ -109,12 +109,16 @@ async def write_attributes_safe(
     res = await cluster.write_attributes(attributes, manufacturer=manufacturer)
     for record in res[0]:
         if record.status != foundation.Status.SUCCESS:
-            try:
+            # An ID can have several definitions, so check the given attributes first
+            names = {cluster.find_attribute(attr).id: attr for attr in attributes}
+            if record.attrid in names:
+                name = names[record.attrid]
+            elif record.attrid in cluster.attributes:
+                # Some quirks write other attributes than the given ones
                 name = cluster.attributes[record.attrid].name
-                value = attributes.get(name, "unknown")
-            except KeyError:
+            else:
                 name = f"0x{record.attrid:04x}"
-                value = "unknown"
+            value = attributes.get(name, "unknown")
             raise ZHAException(
                 f"Failed to write attribute {name}={value}: {record.status}",
             )

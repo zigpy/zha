@@ -1,7 +1,7 @@
 """Test zha application helpers."""
 
 from typing import Any
-from unittest.mock import call, patch
+from unittest.mock import AsyncMock, call, patch
 
 import pytest
 import voluptuous as vol
@@ -9,7 +9,13 @@ from zigpy.device import ZigbeeDevice
 from zigpy.profiles import zha
 import zigpy.types as t
 from zigpy.zcl.clusters.general import Basic, Identify, LevelControl, OnOff, Ota
+from zigpy.zcl.clusters.hvac import Thermostat
 from zigpy.zcl.clusters.security import IasZone
+from zigpy.zcl.foundation import (
+    Status,
+    WriteAttributesResponse,
+    WriteAttributesStatusRecord,
+)
 import zigpy.zdo.types as zdo_t
 
 from tests.common import (
@@ -28,7 +34,9 @@ from zha.application.helpers import (
     convert_zcl_value,
     get_matched_clusters,
     qr_to_install_code,
+    write_attributes_safe,
 )
+from zha.exceptions import ZHAException
 
 IEEE_GROUPABLE_DEVICE = "01:2d:6f:00:0a:90:69:e8"
 IEEE_GROUPABLE_DEVICE2 = "02:2d:6f:00:0a:90:69:e8"
@@ -152,6 +160,49 @@ async def test_get_matched_clusters_coordinator(zha_gateway: Gateway) -> None:
         zdo_t.MultiAddress(addrmode=3, ieee=coordinator.ieee, endpoint=2),
         zdo_t.MultiAddress(addrmode=3, ieee=coordinator.ieee, endpoint=3),
     ]
+
+
+@pytest.mark.parametrize(
+    ("name", "value", "failed_id", "message"),
+    [
+        # Two attributes with the same ID, one of them manufacturer-specific
+        ("occupied_heating_setpoint", 2100, 0x0012, "occupied_heating_setpoint=2100"),
+        ("vacation_mode", 1, 0x0012, "vacation_mode=1"),
+        # The failed attribute isn't the given one
+        ("occupied_heating_setpoint", 2100, 0x0025, "programing_oper_mode=unknown"),
+        ("occupied_heating_setpoint", 2100, 0xABCD, "0xabcd=unknown"),
+    ],
+)
+async def test_write_attributes_safe_error(
+    zha_gateway: Gateway, name: str, value: int, failed_id: int, message: str
+) -> None:
+    """Test the attribute named in the error of a failed write."""
+    zigpy_device = create_mock_zigpy_device(
+        zha_gateway,
+        {
+            1: {
+                SIG_EP_INPUT: [Basic.cluster_id, Thermostat.cluster_id],
+                SIG_EP_OUTPUT: [],
+                SIG_EP_TYPE: zha.DeviceType.THERMOSTAT,
+                SIG_EP_PROFILE: zha.PROFILE_ID,
+            }
+        },
+        manufacturer="ubisys",
+        model="H1",
+    )
+    cluster = zigpy_device.endpoints[1].thermostat
+    cluster.write_attributes = AsyncMock(
+        return_value=[
+            WriteAttributesResponse(
+                [WriteAttributesStatusRecord(Status.INVALID_VALUE, failed_id)]
+            )
+        ]
+    )
+
+    with pytest.raises(
+        ZHAException, match=f"^Failed to write attribute {message}: .*INVALID_VALUE"
+    ):
+        await write_attributes_safe(cluster, {name: value})
 
 
 class SomeEnum(t.enum8):
