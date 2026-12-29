@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncGenerator, Callable
+from collections.abc import AsyncGenerator, Callable, Collection
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass
 from datetime import timedelta, tzinfo
@@ -71,6 +71,7 @@ from zha.zigbee.device import (
     GreenPowerDevice,
 )
 from zha.zigbee.group import Group, GroupInfo, GroupMemberReference
+from zha.zigbee.link_key import LinkKeyCheckResult, check_link_keys
 
 BLOCK_LOG_TIMEOUT: Final[int] = 60
 SHUT_DOWN_DELAY_S: Final[float] = 0.1
@@ -1089,4 +1090,24 @@ class Gateway(AsyncUtilMixin, EventBase):
         """Run an energy detection scan."""
         return await self.application_controller.energy_scan(
             channels=channels, duration_exp=duration_exp, count=count
+        )
+
+    async def async_check_link_keys(
+        self, ieees: Collection[EUI64] | None = None
+    ) -> dict[EUI64, LinkKeyCheckResult]:
+        """Check if routers use the link key that the coordinator stored for them.
+
+        New devices cannot join through a router with another key. All routers are
+        checked by default. This sends traffic to every checked router, and relies on
+        the key table loaded by the most recent network backup.
+        """
+        return await check_link_keys(
+            [
+                device
+                for device in self.devices.values()
+                if isinstance(device, Device)
+                and device.is_router
+                and (ieees is None or device.ieee in ieees)
+            ],
+            self.radio_type,
         )
