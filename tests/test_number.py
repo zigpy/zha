@@ -663,6 +663,45 @@ async def test_color_number(
     assert entity.state.native_value == initial_value
 
 
+@pytest.mark.parametrize(
+    ("color_capabilities", "supported"),
+    [
+        (lighting.Color.ColorCapabilities(0), False),
+        (
+            lighting.Color.ColorCapabilities.Hue_and_saturation
+            | lighting.Color.ColorCapabilities.XY_attributes,
+            False,
+        ),
+        (
+            lighting.Color.ColorCapabilities.XY_attributes
+            | lighting.Color.ColorCapabilities.Color_temperature,
+            True,
+        ),
+        # Unsupported attribute
+        (None, True),
+    ],
+)
+async def test_start_up_color_temperature_capabilities(
+    zha_gateway: Gateway,
+    color_capabilities: lighting.Color.ColorCapabilities | None,
+    supported: bool,
+) -> None:
+    """Test the start-up color temperature number needs color temperature support."""
+    light = await light_mock(zha_gateway)
+    color_cluster = light.endpoints[1].light_color
+    color_cluster.PLUGGED_ATTR_READS = {"start_up_color_temperature": 500}
+    if color_capabilities is None:
+        color_cluster.add_unsupported_attribute(
+            lighting.Color.AttributeDefs.color_capabilities
+        )
+    else:
+        color_cluster.PLUGGED_ATTR_READS["color_capabilities"] = color_capabilities
+    zha_device = await join_zigpy_device(zha_gateway, light)
+
+    unique_id = f"{light.ieee}-1-768-start_up_color_temperature"
+    assert ((Platform.NUMBER, unique_id) in zha_device.platform_entities) is supported
+
+
 async def test_heat_setpoint_limit_ranges_follow_each_other(
     zha_gateway: Gateway,
 ) -> None:
