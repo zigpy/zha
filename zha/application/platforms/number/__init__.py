@@ -611,6 +611,24 @@ class StartUpColorTemperatureConfigurationEntity(NumberConfigurationEntity):
         ),
     }
 
+    def _is_supported(self) -> bool:
+        """Return if the entity is supported for the device, internal."""
+        capabilities = self._cluster.get(Color.AttributeDefs.color_capabilities.name)
+
+        # Some devices report a start-up color temperature although their capabilities
+        # say that they have no color temperature. A device that doesn't report its
+        # capabilities keeps the entity.
+        if capabilities is not None and not (
+            capabilities & Color.ColorCapabilities.Color_temperature
+        ):
+            _LOGGER.debug(
+                "Color temperature is not supported - skipping %s entity creation",
+                self.__class__.__name__,
+            )
+            return False
+
+        return super()._is_supported()
+
     def recompute_capabilities(self) -> None:
         """Recompute capabilities."""
         super().recompute_capabilities()
