@@ -43,7 +43,6 @@ from zha.application.platforms.climate.const import (
     FAN_MODE_TO_ZCL,
     FAN_ON,
     HVAC_MODE_2_SYSTEM,
-    PRECISION_TENTHS,
     SEQ_FAN_MODES,
     SEQ_OF_OPERATION,
     SYSTEM_MODE_2_HVAC,
@@ -56,7 +55,6 @@ from zha.application.platforms.climate.const import (
 )
 from zha.decorators import periodic
 from zha.quirks import THERMOSTAT_FAN_ONLY_HVAC
-from zha.units import UnitOfTemperature
 
 if TYPE_CHECKING:
     from zha.zigbee.device import Device
@@ -231,10 +229,7 @@ class Thermostat(BaseThermostat, ZclPlatformEntity):
     DEFAULT_MIN_TEMP = 7
 
     _attr_primary_weight = 10
-    _attr_precision = PRECISION_TENTHS
-    _attr_temperature_unit = UnitOfTemperature.CELSIUS
     _attr_translation_key: str = "thermostat"
-    _enable_turn_on_off_backwards_compatibility = False
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({ThermostatCluster.cluster_id}),

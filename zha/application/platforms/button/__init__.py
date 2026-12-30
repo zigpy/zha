@@ -136,7 +136,6 @@ class IdentifyButton(Button):
     _command_name = "identify"
     _kwargs = {}
     _args = [DEFAULT_DURATION]
-    _cluster_id = Identify.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({Identify.cluster_id}),
@@ -198,7 +197,6 @@ class FrostLockResetButton(WriteAttributeButton):
     _attr_device_class = ButtonDeviceClass.RESTART
     _attr_entity_category = EntityCategory.CONFIG
     _attr_translation_key = "reset_frost_lock"
-    _cluster_id = TUYA_MANUFACTURER_CLUSTER
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({TUYA_MANUFACTURER_CLUSTER}),
@@ -216,7 +214,6 @@ class NoPresenceStatusResetButton(WriteAttributeButton):
     _attr_device_class = ButtonDeviceClass.RESTART
     _attr_entity_category = EntityCategory.CONFIG
     _attr_translation_key = "reset_no_presence_status"
-    _cluster_id = AQARA_OPPLE_CLUSTER
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({AQARA_OPPLE_CLUSTER}),
@@ -233,7 +230,6 @@ class AqaraSelfTestButton(WriteAttributeButton):
     _attribute_value = 1
     _attr_entity_category = EntityCategory.CONFIG
     _attr_translation_key = "self_test"
-    _cluster_id = AQARA_OPPLE_CLUSTER
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({AQARA_OPPLE_CLUSTER}),

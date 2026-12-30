@@ -28,8 +28,6 @@ ATTR_TARGET_TEMP_HIGH: Final[str] = "target_temp_high"
 ATTR_TARGET_TEMP_LOW: Final[str] = "target_temp_low"
 ATTR_TEMPERATURE: Final[str] = "temperature"
 
-PRECISION_TENTHS: Final[float] = 0.1
-
 # Possible fan state
 FAN_ON = "on"
 FAN_OFF = "off"

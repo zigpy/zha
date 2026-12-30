@@ -229,7 +229,6 @@ class Occupancy(BinarySensor):
     _attribute_name = "occupancy"
     _attr_device_class: BinarySensorDeviceClass = BinarySensorDeviceClass.OCCUPANCY
     _attr_primary_weight = 2
-    _cluster_id = OccupancySensing.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({OccupancySensing.cluster_id}),
@@ -295,7 +294,6 @@ class BinaryInputWithDescription(BinarySensor):
     """ZHA BinarySensor."""
 
     _attribute_name = "present_value"
-    _cluster_id = BinaryInputCluster.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({BinaryInputCluster.cluster_id}),
@@ -338,7 +336,6 @@ class BinaryInput(BinarySensor):
 
     _attribute_name = "present_value"
     _attr_translation_key: str = "binary_input"
-    _cluster_id = BinaryInputCluster.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({BinaryInputCluster.cluster_id}),
@@ -410,7 +407,6 @@ class IASZone(BinarySensor):
 
     _attribute_name = "zone_status"
     _attr_primary_weight = 3
-    _cluster_id = IasZone.cluster_id
 
     # TODO: split this sensor off into individual sensor classes per IASZone type
 
@@ -475,7 +471,6 @@ class SinopeLeakStatus(BinarySensor):
     _attribute_name = "leak_status"
     _attr_device_class = BinarySensorDeviceClass.MOISTURE
     _attr_primary_weight = 1
-    _cluster_id = IasZone.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({IasZone.cluster_id}),
@@ -491,7 +486,6 @@ class FrostLock(BinarySensor):
     _unique_id_suffix = "frost_lock"
     _attr_device_class: BinarySensorDeviceClass = BinarySensorDeviceClass.LOCK
     _attr_translation_key: str = "frost_lock"
-    _cluster_id = TUYA_MANUFACTURER_CLUSTER
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({TUYA_MANUFACTURER_CLUSTER}),
@@ -507,7 +501,6 @@ class XiaomiPlugConsumerConnected(BinarySensor):
     _unique_id_suffix = "consumer_connected"
     _attr_device_class: BinarySensorDeviceClass = BinarySensorDeviceClass.PLUG
     _attr_translation_key: str = "consumer_connected"
-    _cluster_id = AQARA_OPPLE_CLUSTER
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({AQARA_OPPLE_CLUSTER}),
@@ -522,7 +515,6 @@ class AqaraThermostatWindowOpen(BinarySensor):
     _attribute_name = "window_open"
     _unique_id_suffix = "window_open"
     _attr_device_class: BinarySensorDeviceClass = BinarySensorDeviceClass.WINDOW
-    _cluster_id = AQARA_OPPLE_CLUSTER
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({AQARA_OPPLE_CLUSTER}),
@@ -538,7 +530,6 @@ class AqaraThermostatValveAlarm(BinarySensor):
     _unique_id_suffix = "valve_alarm"
     _attr_device_class: BinarySensorDeviceClass = BinarySensorDeviceClass.PROBLEM
     _attr_translation_key: str = "valve_alarm"
-    _cluster_id = AQARA_OPPLE_CLUSTER
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({AQARA_OPPLE_CLUSTER}),
@@ -554,7 +545,6 @@ class AqaraThermostatCalibrated(BinarySensor):
     _unique_id_suffix = "calibrated"
     _attr_entity_category: EntityCategory = EntityCategory.DIAGNOSTIC
     _attr_translation_key: str = "calibrated"
-    _cluster_id = AQARA_OPPLE_CLUSTER
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({AQARA_OPPLE_CLUSTER}),
@@ -570,7 +560,6 @@ class AqaraThermostatExternalSensor(BinarySensor):
     _unique_id_suffix = "sensor"
     _attr_entity_category: EntityCategory = EntityCategory.DIAGNOSTIC
     _attr_translation_key: str = "external_sensor"
-    _cluster_id = AQARA_OPPLE_CLUSTER
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({AQARA_OPPLE_CLUSTER}),
@@ -586,7 +575,6 @@ class AqaraLinkageAlarmState(BinarySensor):
     _unique_id_suffix = "linkage_alarm_state"
     _attr_device_class: BinarySensorDeviceClass = BinarySensorDeviceClass.SMOKE
     _attr_translation_key: str = "linkage_alarm_state"
-    _cluster_id = AQARA_OPPLE_CLUSTER
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({AQARA_OPPLE_CLUSTER}),
@@ -602,7 +590,6 @@ class AqaraE1CurtainMotorOpenedByHandBinarySensor(BinarySensor):
     _attribute_name = "hand_open"
     _attr_translation_key = "hand_open"
     _attr_entity_category = EntityCategory.DIAGNOSTIC
-    _cluster_id = AQARA_OPPLE_CLUSTER
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({AQARA_OPPLE_CLUSTER}),
@@ -619,7 +606,6 @@ class DanfossMountingModeActive(BinarySensor):
     _attr_translation_key: str = "mounting_mode_active"
     _attr_device_class: BinarySensorDeviceClass = BinarySensorDeviceClass.OPENING
     _attr_entity_category = EntityCategory.DIAGNOSTIC
-    _cluster_id = Thermostat.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({Thermostat.cluster_id}),
@@ -648,7 +634,6 @@ class DanfossHeatRequired(BinarySensor):
     _unique_id_suffix = "heat_required"
     _attribute_name = "heat_required"
     _attr_translation_key: str = "heat_required"
-    _cluster_id = Thermostat.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({Thermostat.cluster_id}),
@@ -679,7 +664,6 @@ class DanfossPreheatStatus(BinarySensor):
     _attr_translation_key: str = "preheat_status"
     _attr_entity_registry_enabled_default = False
     _attr_entity_category = EntityCategory.DIAGNOSTIC
-    _cluster_id = Thermostat.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({Thermostat.cluster_id}),

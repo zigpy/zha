@@ -25,7 +25,6 @@ from zigpy.zcl import ReportingConfig
 from zigpy.zcl.foundation import ZCLAttributeDef
 
 from zha.application import EntityType, Platform
-from zha.application.const import UniqueIdMigration
 from zha.const import STATE_CHANGED
 from zha.debounce import Debouncer
 from zha.event import EventBase
@@ -376,9 +375,7 @@ class BaseEntity(LogMixin, EventBase):
     @property
     def translation_key(self) -> str | None:
         """Return the translation key."""
-        if hasattr(self, "_attr_translation_key"):
-            return self._attr_translation_key
-        return None
+        return self._attr_translation_key
 
     @property
     def translation_placeholders(self) -> dict[str, str] | None:
@@ -388,9 +385,7 @@ class BaseEntity(LogMixin, EventBase):
     @property
     def entity_category(self) -> EntityCategory | None:
         """Return the entity category."""
-        if hasattr(self, "_attr_entity_category"):
-            return self._attr_entity_category
-        return None
+        return self._attr_entity_category
 
     @property
     def entity_registry_enabled_default(self) -> bool:
@@ -533,8 +528,6 @@ class PlatformEntity(BaseEntity):
     # suffix to add to the unique_id of the entity. Used for multi
     # entities using the same cluster handler/cluster id for the entity.
     _unique_id_suffix: str | None = None
-
-    _migrate_platform_unique_ids: tuple[tuple[UniqueIdMigration, str]] | None = None
 
     # Explicitly assigns the entity to a child device of its device by child device id,
     # or keeps it on the main device with `None`. `UNDEFINED` derives it from the

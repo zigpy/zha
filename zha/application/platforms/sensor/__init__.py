@@ -557,7 +557,6 @@ class DigiAnalogInput(Sensor):
 
     _attribute_name = "present_value"
     _attr_translation_key: str = "analog_input"
-    _cluster_id = AnalogInput.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({AnalogInput.cluster_id}),
@@ -613,7 +612,6 @@ class AnalogInputSensor(Sensor):
     _attribute_name = "present_value"
     _unique_id_suffix = "analog_input"
     _attr_state_class = SensorStateClass.MEASUREMENT
-    _cluster_id = AnalogInput.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({AnalogInput.cluster_id}),
@@ -738,7 +736,6 @@ class Battery(Sensor):
         "battery_quantity",
         "battery_voltage",
     }
-    _cluster_id = PowerConfiguration.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({PowerConfiguration.cluster_id}),
@@ -934,7 +931,6 @@ class AggregatedClusterPoller(VirtualEntity):
     drops its attributes from the poll on the next cycle.
     """
 
-    _cluster_id: int
     _REFRESH_INTERVAL = (30, 45)
 
     def on_add(self) -> None:
@@ -968,7 +964,7 @@ class AggregatedClusterPoller(VirtualEntity):
                 entity._attribute_name
             ):
                 continue
-            cfg = entity._server_cluster_config.get(self._cluster_id)
+            cfg = entity._server_cluster_config.get(self._cluster.cluster_id)
             if cfg is None:
                 continue
             scaling_attrs = entity._scaling_attribute_names
@@ -997,7 +993,6 @@ class ElectricalMeasurementPoller(AggregatedClusterPoller):
     """Polls the EM cluster on behalf of sibling entities that need updates."""
 
     _unique_id_suffix = "em_poller"
-    _cluster_id = ElectricalMeasurement.cluster_id
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({ElectricalMeasurement.cluster_id}),
         feature_priority=(PlatformFeatureGroup.EM_POLLING, 0),
@@ -1013,7 +1008,6 @@ class ElectricalMeasurementReportingDevice(VirtualEntity):
     """
 
     _unique_id_suffix = "em_reporting_device"
-    _cluster_id = ElectricalMeasurement.cluster_id
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({ElectricalMeasurement.cluster_id}),
         models=frozenset({"VZM31-SN", "SP 234", "outletv4", "INSPELNING Smart plug"}),
@@ -1035,7 +1029,6 @@ class ElectricalMeasurementActivePower(BaseElectricalMeasurement):
     _attr_native_unit_of_measurement: str = UnitOfPower.WATT
     _attr_suggested_display_precision = 1
     _attr_state_class: SensorStateClass = SensorStateClass.MEASUREMENT
-    _cluster_id = ElectricalMeasurement.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({ElectricalMeasurement.cluster_id}),
@@ -1102,7 +1095,6 @@ class ElectricalMeasurementActivePowerPhB(BaseElectricalMeasurement):
     _attr_native_unit_of_measurement: str = UnitOfPower.WATT
     _attr_suggested_display_precision = 1
     _attr_state_class: SensorStateClass = SensorStateClass.MEASUREMENT
-    _cluster_id = ElectricalMeasurement.cluster_id
     _skip_creation_if_no_attr_cache = True
 
     _cluster_match = ClusterMatch(
@@ -1170,7 +1162,6 @@ class ElectricalMeasurementActivePowerPhC(BaseElectricalMeasurement):
     _attr_native_unit_of_measurement: str = UnitOfPower.WATT
     _attr_suggested_display_precision = 1
     _attr_state_class: SensorStateClass = SensorStateClass.MEASUREMENT
-    _cluster_id = ElectricalMeasurement.cluster_id
     _skip_creation_if_no_attr_cache = True
 
     _cluster_match = ClusterMatch(
@@ -1238,7 +1229,6 @@ class ElectricalMeasurementTotalActivePower(BaseElectricalMeasurement):
     _attr_native_unit_of_measurement: str = UnitOfPower.WATT
     _attr_suggested_display_precision = 1
     _attr_state_class: SensorStateClass = SensorStateClass.MEASUREMENT
-    _cluster_id = ElectricalMeasurement.cluster_id
     _skip_creation_if_no_attr_cache = True
 
     _cluster_match = ClusterMatch(
@@ -1305,7 +1295,6 @@ class ElectricalMeasurementApparentPower(BaseElectricalMeasurement):
     _attr_native_unit_of_measurement = UnitOfApparentPower.VOLT_AMPERE
     _attr_suggested_display_precision = 1
     _attr_state_class: SensorStateClass = SensorStateClass.MEASUREMENT
-    _cluster_id = ElectricalMeasurement.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({ElectricalMeasurement.cluster_id}),
@@ -1368,7 +1357,6 @@ class ElectricalMeasurementRMSCurrent(BaseElectricalMeasurement):
     _attr_device_class: SensorDeviceClass = SensorDeviceClass.CURRENT
     _attr_native_unit_of_measurement = UnitOfElectricCurrent.AMPERE
     _attr_state_class: SensorStateClass = SensorStateClass.MEASUREMENT
-    _cluster_id = ElectricalMeasurement.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({ElectricalMeasurement.cluster_id}),
@@ -1516,7 +1504,6 @@ class ElectricalMeasurementRMSVoltage(BaseElectricalMeasurement):
     _attr_native_unit_of_measurement = UnitOfElectricPotential.VOLT
     _attr_suggested_display_precision = 1
     _attr_state_class: SensorStateClass = SensorStateClass.MEASUREMENT
-    _cluster_id = ElectricalMeasurement.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({ElectricalMeasurement.cluster_id}),
@@ -1665,7 +1652,6 @@ class ElectricalMeasurementFrequency(BaseElectricalMeasurement):
     _attr_native_unit_of_measurement = UnitOfFrequency.HERTZ
     _attr_suggested_display_precision = 1
     _attr_state_class: SensorStateClass = SensorStateClass.MEASUREMENT
-    _cluster_id = ElectricalMeasurement.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({ElectricalMeasurement.cluster_id}),
@@ -1713,7 +1699,6 @@ class ElectricalMeasurementPowerFactor(BaseElectricalMeasurement):
     _attr_native_unit_of_measurement = PERCENTAGE
     _attr_suggested_display_precision = 1
     _attr_state_class: SensorStateClass = SensorStateClass.MEASUREMENT
-    _cluster_id = ElectricalMeasurement.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({ElectricalMeasurement.cluster_id}),
@@ -1806,7 +1791,6 @@ class ElectricalMeasurementDCVoltage(BaseElectricalMeasurement):
     _multiplier_fallback_attribute_name = None
     _attr_suggested_display_precision = 1
     _attr_state_class: SensorStateClass = SensorStateClass.MEASUREMENT
-    _cluster_id = ElectricalMeasurement.cluster_id
     _skip_creation_if_no_attr_cache = True
 
     _cluster_match = ClusterMatch(
@@ -1859,7 +1843,6 @@ class ElectricalMeasurementDCCurrent(BaseElectricalMeasurement):
     _multiplier_fallback_attribute_name = None
     _attr_suggested_display_precision = 1
     _attr_state_class: SensorStateClass = SensorStateClass.MEASUREMENT
-    _cluster_id = ElectricalMeasurement.cluster_id
     _skip_creation_if_no_attr_cache = True
 
     _cluster_match = ClusterMatch(
@@ -1912,7 +1895,6 @@ class ElectricalMeasurementDCPower(BaseElectricalMeasurement):
     _multiplier_fallback_attribute_name = "power_multiplier"
     _attr_suggested_display_precision = 1
     _attr_state_class: SensorStateClass = SensorStateClass.MEASUREMENT
-    _cluster_id = ElectricalMeasurement.cluster_id
     _skip_creation_if_no_attr_cache = True
 
     _cluster_match = ClusterMatch(
@@ -1971,7 +1953,6 @@ class Humidity(Sensor):
     _divisor = 100
     _attr_native_unit_of_measurement = PERCENTAGE
     _attr_primary_weight = 1
-    _cluster_id = RelativeHumidity.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({RelativeHumidity.cluster_id}),
@@ -2002,7 +1983,6 @@ class SmartThingsHumidity(Sensor):
     _divisor = 100
     _attr_native_unit_of_measurement = PERCENTAGE
     _attr_primary_weight = 1
-    _cluster_id = SMARTTHINGS_HUMIDITY_CLUSTER
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({SMARTTHINGS_HUMIDITY_CLUSTER}),
@@ -2034,7 +2014,6 @@ class SoilMoisture(Sensor):
     _divisor = 100
     _attr_native_unit_of_measurement = PERCENTAGE
     _attr_primary_weight = 1
-    _cluster_id = SoilMoistureCluster.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({SoilMoistureCluster.cluster_id}),
@@ -2066,7 +2045,6 @@ class LeafWetness(Sensor):
     _divisor = 100
     _attr_native_unit_of_measurement = PERCENTAGE
     _attr_primary_weight = 1
-    _cluster_id = LeafWetnessCluster.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({LeafWetnessCluster.cluster_id}),
@@ -2096,7 +2074,6 @@ class Illuminance(Sensor):
     _attr_state_class: SensorStateClass = SensorStateClass.MEASUREMENT
     _attr_native_unit_of_measurement = LIGHT_LUX
     _attr_primary_weight = 1
-    _cluster_id = IlluminanceMeasurement.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({IlluminanceMeasurement.cluster_id}),
@@ -2154,7 +2131,6 @@ class MeteringPoller(AggregatedClusterPoller):
     """
 
     _unique_id_suffix = "metering_poller"
-    _cluster_id = Metering.cluster_id
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({Metering.cluster_id}),
         models=frozenset({"TS011F", "ZLinky_TIC", "TICMeter"}),
@@ -2186,7 +2162,6 @@ class SmartEnergyMetering(Sensor):
         "zcl_unit_of_measurement",
     }
     _attr_primary_weight = 1
-    _cluster_id = Metering.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({Metering.cluster_id}),
@@ -2647,7 +2622,6 @@ class Pressure(Sensor):
     _attr_suggested_display_precision: int = 0
     _attr_native_unit_of_measurement = UnitOfPressure.HPA
     _attr_primary_weight = 1
-    _cluster_id = PressureMeasurement.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({PressureMeasurement.cluster_id}),
@@ -2678,7 +2652,6 @@ class Flow(Sensor):
     _divisor = 10
     _attr_native_unit_of_measurement = UnitOfVolumeFlowRate.CUBIC_METERS_PER_HOUR
     _attr_primary_weight = 1
-    _cluster_id = FlowMeasurement.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({FlowMeasurement.cluster_id}),
@@ -2709,7 +2682,6 @@ class Temperature(Sensor):
     _divisor = 100
     _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
     _attr_primary_weight = 1
-    _cluster_id = TemperatureMeasurement.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({TemperatureMeasurement.cluster_id}),
@@ -2741,7 +2713,6 @@ class DeviceTemperature(Sensor):
     _divisor = 100
     _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
     _attr_entity_category = EntityCategory.DIAGNOSTIC
-    _cluster_id = DeviceTemperatureCluster.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({DeviceTemperatureCluster.cluster_id}),
@@ -2773,7 +2744,6 @@ class CarbonDioxideConcentration(Sensor):
     _multiplier = 1e6
     _attr_native_unit_of_measurement = CONCENTRATION_PARTS_PER_MILLION
     _attr_primary_weight = 1
-    _cluster_id = CarbonDioxideConcentrationCluster.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({CarbonDioxideConcentrationCluster.cluster_id}),
@@ -2805,7 +2775,6 @@ class CarbonMonoxideConcentration(Sensor):
     _multiplier = 1e6
     _attr_native_unit_of_measurement = CONCENTRATION_PARTS_PER_MILLION
     _attr_primary_weight = 1
-    _cluster_id = CarbonMonoxideConcentrationCluster.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({CarbonMonoxideConcentrationCluster.cluster_id}),
@@ -2883,7 +2852,6 @@ class PM25(Sensor):
     _multiplier = 1
     _attr_native_unit_of_measurement = CONCENTRATION_MICROGRAMS_PER_CUBIC_METER
     _attr_primary_weight = 1
-    _cluster_id = PM25Cluster.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({PM25Cluster.cluster_id}),
@@ -2912,7 +2880,6 @@ class ElectricalConductivity(Sensor):
     _attr_device_class: SensorDeviceClass = SensorDeviceClass.CONDUCTIVITY
     _attr_state_class: SensorStateClass = SensorStateClass.MEASUREMENT
     _attr_native_unit_of_measurement = UnitOfConductivity.MICROSIEMENS_PER_CM
-    _cluster_id = ElectricalConductivityCluster.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({ElectricalConductivityCluster.cluster_id}),
@@ -2944,7 +2911,6 @@ class FormaldehydeConcentration(Sensor):
     _multiplier = 1e6
     _attr_native_unit_of_measurement = CONCENTRATION_PARTS_PER_MILLION
     _attr_primary_weight = 1
-    _cluster_id = FormaldehydeConcentrationCluster.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({FormaldehydeConcentrationCluster.cluster_id}),
@@ -2971,7 +2937,6 @@ class ThermostatHVACAction(Sensor):
 
     _unique_id_suffix = "hvac_action"
     _attr_translation_key: str = "hvac_action"
-    _cluster_id = Thermostat.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({Thermostat.cluster_id}),
@@ -3295,7 +3260,6 @@ class TimeLeft(Sensor):
     _attr_device_class: SensorDeviceClass = SensorDeviceClass.DURATION
     _attr_translation_key: str = "timer_time_left"
     _attr_native_unit_of_measurement = UnitOfTime.MINUTES
-    _cluster_id = TUYA_MANUFACTURER_CLUSTER
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({TUYA_MANUFACTURER_CLUSTER}),
@@ -3313,7 +3277,6 @@ class AqaraSmokeDensityDbm(Sensor):
     _attr_native_unit_of_measurement = "dB/m"
     _attr_state_class: SensorStateClass = SensorStateClass.MEASUREMENT
     _attr_suggested_display_precision = 3
-    _cluster_id = AQARA_OPPLE_CLUSTER
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({AQARA_OPPLE_CLUSTER}),
@@ -3336,7 +3299,6 @@ class SonoffPresenceSenorIlluminationStatus(EnumSensor):
     _unique_id_suffix = "last_illumination"
     _attr_translation_key: str = "last_illumination_state"
     _enum = SonoffIlluminationStates
-    _cluster_id = SONOFF_CLUSTER
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({SONOFF_CLUSTER}),
@@ -3359,7 +3321,6 @@ class PiHeatingDemand(Sensor):
 
     _attr_suggested_display_precision = 0
     _attr_state_class: SensorStateClass = SensorStateClass.MEASUREMENT
-    _cluster_id = Thermostat.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({Thermostat.cluster_id}),
@@ -3386,7 +3347,6 @@ class SetpointChangeSource(EnumSensor):
     _attr_translation_key: str = "setpoint_change_source"
     _attr_entity_category = EntityCategory.DIAGNOSTIC
     _enum = SetpointChangeSourceEnum
-    _cluster_id = Thermostat.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({Thermostat.cluster_id}),
@@ -3405,7 +3365,6 @@ class SetpointChangeSourceTimestamp(TimestampSensor):
     _attr_translation_key: str = "setpoint_change_source_timestamp"
     _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_device_class = SensorDeviceClass.TIMESTAMP
-    _cluster_id = Thermostat.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({Thermostat.cluster_id}),
@@ -3425,7 +3384,6 @@ class WindowCoveringTypeSensor(EnumSensor):
     _unique_id_suffix: str = "window_covering_type"
     _attr_translation_key: str = "window_covering_type"
     _attr_entity_category = EntityCategory.DIAGNOSTIC
-    _cluster_id = WindowCovering.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({WindowCovering.cluster_id}),
@@ -3452,7 +3410,6 @@ class AqaraCurtainMotorPowerSourceSensor(EnumSensor):
     _unique_id_suffix: str = "power_source"
     _attr_translation_key: str = "power_source"
     _attr_entity_category = EntityCategory.DIAGNOSTIC
-    _cluster_id = Basic.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({Basic.cluster_id}),
@@ -3488,7 +3445,6 @@ class AqaraCurtainHookStateSensor(EnumSensor):
     _unique_id_suffix = "hooks_state"
     _attr_translation_key: str = "hooks_state"
     _attr_entity_category = EntityCategory.DIAGNOSTIC
-    _cluster_id = AQARA_OPPLE_CLUSTER
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({AQARA_OPPLE_CLUSTER}),
@@ -3560,7 +3516,6 @@ class DanfossOpenWindowDetection(EnumSensor):
     _attribute_name = "open_window_detection"
     _attr_translation_key: str = "open_window_detected"
     _enum = DanfossOpenWindowDetectionEnum
-    _cluster_id = Thermostat.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({Thermostat.cluster_id}),
@@ -3590,7 +3545,6 @@ class DanfossLoadEstimate(Sensor):
     _attribute_name = "load_estimate"
     _attr_translation_key: str = "load_estimate"
     _attr_entity_category = EntityCategory.DIAGNOSTIC
-    _cluster_id = Thermostat.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({Thermostat.cluster_id}),
@@ -3621,7 +3575,6 @@ class DanfossAdaptationRunStatus(BitMapSensor):
     _attr_translation_key: str = "adaptation_run_status"
     _attr_entity_category = EntityCategory.DIAGNOSTIC
     _bitmap = DanfossAdaptationRunStatusBitmap
-    _cluster_id = Thermostat.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({Thermostat.cluster_id}),
@@ -3652,7 +3605,6 @@ class DanfossPreheatTime(Sensor):
     _attr_translation_key: str = "preheat_time"
     _attr_entity_registry_enabled_default = False
     _attr_entity_category = EntityCategory.DIAGNOSTIC
-    _cluster_id = Thermostat.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({Thermostat.cluster_id}),
@@ -3683,7 +3635,6 @@ class DanfossSoftwareErrorCode(BitMapSensor):
     _attr_translation_key: str = "software_error"
     _attr_entity_category = EntityCategory.DIAGNOSTIC
     _bitmap = DanfossSoftwareErrorCodeBitmap
-    _cluster_id = Diagnostic.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({Diagnostic.cluster_id}),
@@ -3713,7 +3664,6 @@ class DanfossMotorStepCounter(Sensor):
     _attribute_name = "motor_step_counter"
     _attr_translation_key: str = "motor_stepcount"
     _attr_entity_category = EntityCategory.DIAGNOSTIC
-    _cluster_id = Diagnostic.cluster_id
 
     _cluster_match = ClusterMatch(
         server_clusters=frozenset({Diagnostic.cluster_id}),
@@ -3745,7 +3695,6 @@ class WindSpeed(Sensor):
     _divisor = 100
     _attr_native_unit_of_measurement = UnitOfSpeed.METERS_PER_SECOND
     _attr_primary_weight = 2
-    _cluster_id = WindSpeedCluster.cluster_id
 
     _server_cluster_config = {
         WindSpeedCluster.cluster_id: ClusterConfig(
