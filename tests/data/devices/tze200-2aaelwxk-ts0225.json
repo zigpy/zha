@@ -1025,39 +1025,6 @@
         "native_unit_of_measurement": "cm"
       }
     ],
-    "select": [
-      {
-        "fallback_name": "Motion state",
-        "unique_id": "ab:cd:ef:12:94:85:f7:5f-1-motion_state",
-        "migrate_unique_ids": [],
-        "platform": "select",
-        "class_name": "ZCLEnumSelectEntity",
-        "translation_key": "motion_state",
-        "translation_placeholders": null,
-        "device_class": null,
-        "state_class": null,
-        "entity_category": "config",
-        "entity_registry_enabled_default": true,
-        "enabled": true,
-        "primary": false,
-        "extra_state_attribute_names": [],
-        "device_ieee": "ab:cd:ef:12:94:85:f7:5f",
-        "endpoint_id": 1,
-        "available": true,
-        "child_device_id": null,
-        "group_id": null,
-        "current_option": null,
-        "enum": "TuyaPresenceStateV02",
-        "options": [
-          "Unoccupied",
-          "Large",
-          "Medium",
-          "Small",
-          "Huge",
-          "Gigantic"
-        ]
-      }
-    ],
     "sensor": [
       {
         "fallback_name": null,
@@ -1130,6 +1097,38 @@
         "native_value": 1,
         "suggested_display_precision": null,
         "unit": "lx"
+      },
+      {
+        "fallback_name": "Human motion state",
+        "unique_id": "ab:cd:ef:12:94:85:f7:5f-1-motion_state",
+        "migrate_unique_ids": [],
+        "platform": "sensor",
+        "class_name": "EnumSensor",
+        "translation_key": "human_motion_state",
+        "translation_placeholders": null,
+        "device_class": "enum",
+        "state_class": null,
+        "entity_category": null,
+        "entity_registry_enabled_default": true,
+        "enabled": true,
+        "primary": false,
+        "extra_state_attribute_names": [],
+        "device_ieee": "ab:cd:ef:12:94:85:f7:5f",
+        "endpoint_id": 1,
+        "available": true,
+        "child_device_id": null,
+        "group_id": null,
+        "native_value": null,
+        "suggested_display_precision": null,
+        "unit": null,
+        "options": [
+          "Unoccupied",
+          "Large",
+          "Medium",
+          "Small",
+          "Far",
+          "Near"
+        ]
       }
     ],
     "switch": [

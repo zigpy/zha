@@ -31,12 +31,6 @@ __all__ = [
     "SensorStateClass",
 ]
 
-NON_NUMERIC_DEVICE_CLASSES = {
-    SensorDeviceClass.DATE,
-    SensorDeviceClass.ENUM,
-    SensorDeviceClass.TIMESTAMP,
-}
-
 ANALOG_INPUT_APPTYPE_DEV_CLASS = {
     AnalogInputType.Temp_Degrees_C: SensorDeviceClass.TEMPERATURE,
     AnalogInputType.Relative_Humidity_Percent: SensorDeviceClass.HUMIDITY,
@@ -195,7 +189,7 @@ class DeviceStatusHeatingCooling(enum.IntFlag):
     BURST_DETECT = 16
     LEAK_DETECT = 32
     SERVICE_DISCONNECT = 64
-    REVERSE_FLOW = 128
+    FLOW_SENSOR = 128
 
 
 class DeviceStatusDefault(enum.IntFlag):

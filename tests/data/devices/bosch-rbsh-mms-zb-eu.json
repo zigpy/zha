@@ -1103,10 +1103,10 @@
         "unique_id": "ab:cd:ef:12:75:e4:96:a5-1-motor_state",
         "migrate_unique_ids": [],
         "platform": "sensor",
-        "class_name": "Sensor",
+        "class_name": "EnumSensor",
         "translation_key": "motor_state",
         "translation_placeholders": null,
-        "device_class": null,
+        "device_class": "enum",
         "state_class": null,
         "entity_category": null,
         "entity_registry_enabled_default": true,
@@ -1120,7 +1120,14 @@
         "group_id": null,
         "native_value": null,
         "suggested_display_precision": null,
-        "unit": null
+        "unit": null,
+        "options": [
+          "Stopped",
+          "Opening",
+          "Closing",
+          "Unknown_1",
+          "Unknown_2"
+        ]
       }
     ],
     "switch": [
