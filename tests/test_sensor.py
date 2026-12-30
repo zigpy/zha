@@ -2647,6 +2647,16 @@ async def test_device_value_sensor_options(zha_gateway: Gateway) -> None:
     zigpy_device.store[value] = 4
     assert converted.state.native_value == 0.25
 
+    text = sensor.DeviceValueSensor(
+        zha_device,
+        unique_id=str(zha_device.ieee),
+        unique_id_suffix="text",
+        value=value,
+        value_converter=lambda value: value.lower(),
+        translation_key="energy",
+    )
+    assert text.state.native_value is None
+
     await entity.on_remove()
 
 

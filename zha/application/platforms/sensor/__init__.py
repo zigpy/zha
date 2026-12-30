@@ -57,6 +57,7 @@ from zha.application.platforms import (
     BaseEntityState,
     ClusterConfig,
     ClusterMatch,
+    DeviceValueEntity,
     EntityCategory,
     PlatformEntity,
     PlatformFeatureGroup,
@@ -124,10 +125,9 @@ from zha.units import (
     UnitOfVolume,
     UnitOfVolumeFlowRate,
 )
-from zha.zigbee.store import get_device_store
 
 if TYPE_CHECKING:
-    from zigpy.store import StoredValue, StoreValueDeletedEvent, StoreValueUpdatedEvent
+    from zigpy.store import StoredValue
 
     from zha.zigbee.device import BaseDevice, Device
     from zha.zigbee.endpoint import Endpoint
@@ -388,12 +388,8 @@ def _validate_state_class(
         return None
 
 
-class DeviceValueSensor(BaseSensor):
-    """Sensor showing a device value, kept in the device's store.
-
-    A device value is state that is not a ZCL attribute, such as a Tuya datapoint.
-    The entity is bound to the device only, so it needs no endpoint or cluster.
-    """
+class DeviceValueSensor(BaseSensor, DeviceValueEntity):
+    """Sensor showing a device value, kept in the device's store."""
 
     _divisor: int | float | None = None
     _multiplier: int | float | None = None
@@ -414,8 +410,6 @@ class DeviceValueSensor(BaseSensor):
         **kwargs: Any,
     ) -> None:
         """Init this sensor."""
-        self._value = value
-
         if value_converter is not None:
             self._value_converter = value_converter
         if divisor is not None and divisor != 1:
@@ -436,33 +430,12 @@ class DeviceValueSensor(BaseSensor):
         if unit is not None:
             self._attr_native_unit_of_measurement = unit
 
-        super().__init__(device, **kwargs)
-
-    def on_add(self) -> None:
-        """Run when entity is added."""
-        super().on_add()
-        store = get_device_store(self._device.device)
-
-        if store is not None:
-            self._on_remove_callbacks.append(
-                store.on_change(self._value, self._handle_value_changed)
-            )
-
-    def _handle_value_changed(
-        self, event: StoreValueUpdatedEvent | StoreValueDeletedEvent
-    ) -> None:
-        """Handle the value being set or deleted."""
-        self.maybe_emit_state_changed_event()
+        super().__init__(device, value=value, **kwargs)
 
     @property
     def native_value(self) -> date | datetime | str | int | float | None:
         """Return the state of the entity."""
-        store = get_device_store(self._device.device)
-
-        if store is None:
-            return None
-
-        value = store.get(self._value)
+        value = self._get_value()
 
         if value is None:
             return None
@@ -478,7 +451,13 @@ class DeviceValueSensor(BaseSensor):
 
             if self._divisor is not None:
                 value /= self._divisor
-        except (ArithmeticError, LookupError, TypeError, ValueError):
+        except (
+            ArithmeticError,
+            AttributeError,
+            LookupError,
+            TypeError,
+            ValueError,
+        ):
             self.debug("Cannot show value %r", value, exc_info=True)
             return None
 
