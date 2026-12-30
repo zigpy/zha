@@ -558,7 +558,7 @@
         "available": true,
         "child_device_id": null,
         "group_id": null,
-        "native_value": "05:36:38",
+        "native_value": null,
         "suggested_display_precision": null,
         "unit": null
       },
@@ -582,7 +582,7 @@
         "available": true,
         "child_device_id": null,
         "group_id": null,
-        "native_value": "05:36:38",
+        "native_value": null,
         "suggested_display_precision": null,
         "unit": null
       }

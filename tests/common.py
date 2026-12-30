@@ -668,7 +668,7 @@ def decode_json_value(value: Any) -> Any:
 
 
 class ZhaJsonEncoder(json.JSONEncoder):
-    """JSON encoder to handle common Python data types: `set` and `bytes`."""
+    """JSON encoder to handle common Python types: `set`, `bytes` and `datetime`."""
 
     def default(self, obj):
         """Convert non-JSON types."""
@@ -678,5 +678,9 @@ class ZhaJsonEncoder(json.JSONEncoder):
         # Match the Home Assistant diagnostics format
         if isinstance(obj, bytes):
             return {"__type": str(bytes), "repr": repr(bytes(obj))}
+
+        # The state of timestamp sensors
+        if isinstance(obj, datetime):
+            return obj.isoformat()
 
         return super().default(obj)

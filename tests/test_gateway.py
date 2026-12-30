@@ -50,7 +50,7 @@ from zha.application.platforms.light.const import EFFECT_OFF, LightEntityFeature
 from zha.exceptions import ZHAException
 from zha.quirks import DeviceMatch, DeviceRegistry, ModelInfo, QuirkRegistryEntry
 from zha.zigbee.device import Device, DeviceEntityAddedEvent, DeviceEntityRemovedEvent
-from zha.zigbee.group import Group, GroupMemberReference
+from zha.zigbee.group import Group, GroupMember, GroupMemberReference
 
 IEEE_GROUPABLE_DEVICE = "01:2d:6f:00:0a:90:69:e8"
 IEEE_GROUPABLE_DEVICE2 = "02:2d:6f:00:0a:90:69:e8"
@@ -273,6 +273,55 @@ async def test_gateway_starts_entity_exception(
         await zha_gateway.shutdown()
 
 
+async def test_startup_initializes_devices_from_cache_once(
+    zha_data: ZHAData,
+    zigpy_app_controller: ControllerApplication,
+) -> None:
+    """Test that startup initializes devices from the zigpy cache only once."""
+
+    zha_data.config.device_options.enable_mains_startup_polling = False
+    zigpy_app_controller.add_device(
+        nwk=0x1234, ieee=zigpy.types.EUI64.convert("11:22:33:44:55:66:77:88")
+    )
+
+    with (
+        patch(
+            "bellows.zigbee.application.ControllerApplication.new",
+            return_value=zigpy_app_controller,
+        ),
+        patch.object(
+            Device,
+            "async_initialize",
+            autospec=True,
+            side_effect=Device.async_initialize,
+        ) as mock_initialize,
+    ):
+        zha_gateway = await Gateway.async_from_config(zha_data)
+        await zha_gateway.async_initialize()
+
+        coordinator = zha_gateway.coordinator_zha_device
+        assert len(zha_gateway.devices) == 2
+        assert mock_initialize.mock_calls == [
+            call(device, from_cache=True) for device in zha_gateway.devices.values()
+        ]
+        mock_initialize.reset_mock()
+
+        # A message received in between, but not handled yet, adds a counter
+        counters = zigpy_app_controller.state.counters["ezsp_counters"]
+        asyncio.get_running_loop().call_soon(counters.__getitem__, "new_counter")
+        await zha_gateway.async_initialize_devices_and_entities()
+        await zha_gateway.async_block_till_done(wait_background_tasks=True)
+
+    # Only the coordinator is initialized again, to add a sensor for the counter
+    assert mock_initialize.mock_calls == [call(coordinator, from_cache=True)]
+    assert any(
+        "new_counter" in unique_id for _, unique_id in coordinator.platform_entities
+    )
+    assert zha_gateway.config.allow_polling is True
+
+    await zha_gateway.shutdown()
+
+
 @pytest.mark.parametrize(("enabled", "await_count"), [(True, 1), (False, 0)])
 async def test_mains_devices_startup_polling_config(
     zha_data: ZHAData,
@@ -397,6 +446,67 @@ async def test_gateway_group_methods(
 
     assert zha_gateway.get_group(zha_group.group_id) is not None
     assert zha_gateway.get_group(zha_group.group_id) == zha_group
+
+
+async def test_group_clear_caches(zha_gateway: Gateway) -> None:
+    """Test clearing the caches of a group drops the members without building them."""
+    device_light_1 = await device_light_1_mock(zha_gateway)
+    device_light_2 = await device_light_2_mock(zha_gateway)
+
+    zha_group = await zha_gateway.async_create_zigpy_group(
+        "Test Group",
+        [
+            GroupMemberReference(ieee=device_light_1.ieee, endpoint_id=1),
+            GroupMemberReference(ieee=device_light_2.ieee, endpoint_id=1),
+        ],
+    )
+    await zha_gateway.async_block_till_done()
+
+    # both properties are cached
+    members = zha_group.members
+    entity_unique_ids = zha_group.all_member_entity_unique_ids
+    assert len(members) == 2
+    assert zha_group.members is members
+    assert zha_group.all_member_entity_unique_ids is entity_unique_ids
+
+    with patch("zha.zigbee.group.GroupMember", wraps=GroupMember) as group_member:
+        zha_group.clear_caches()
+
+        # nothing is cached anymore, clearing again doesn't build the members
+        zha_group.clear_caches()
+        assert group_member.call_count == 0
+
+        # the members are only built when they are read
+        assert zha_group.members is not members
+        assert group_member.call_count == 2
+
+    assert zha_group.all_member_entity_unique_ids is not entity_unique_ids
+    assert zha_group.all_member_entity_unique_ids == entity_unique_ids
+
+
+async def test_group_state_follows_members(zha_gateway: Gateway) -> None:
+    """Test the state of a group has the current state of its members."""
+    device_light_1 = await device_light_1_mock(zha_gateway)
+    device_light_2 = await device_light_2_mock(zha_gateway)
+
+    zha_group = await zha_gateway.async_create_zigpy_group(
+        "Test Group",
+        [
+            GroupMemberReference(ieee=device_light_1.ieee, endpoint_id=1),
+            GroupMemberReference(ieee=device_light_2.ieee, endpoint_id=1),
+        ],
+    )
+    await zha_gateway.async_block_till_done()
+
+    light = get_entity(device_light_1, platform=Platform.LIGHT)
+    on_off = device_light_1.device.endpoints[1].on_off
+
+    for on in (True, False):
+        on_off.update_attribute(general.OnOff.AttributeDefs.on_off.id, on)
+        await zha_gateway.async_block_till_done()
+
+        members = {member.ieee: member for member in zha_group.state.members}
+        assert members[device_light_1.ieee].entities[light.unique_id].on is on
 
 
 async def test_gateway_create_group_with_id_without_id(zha_gateway: Gateway) -> None:
@@ -1377,23 +1487,17 @@ async def test_pollers_skip(
     """Test pollers skip when they should."""
 
     assert "Global updater interval skipped" not in caplog.text
-    assert "Device availability checker interval skipped" not in caplog.text
 
     assert zha_gateway.config.allow_polling is True
     zha_gateway.config.allow_polling = False
     assert zha_gateway.config.allow_polling is False
 
-    sleep_time = max(
-        zha_gateway.global_updater.__polling_interval,
-        zha_gateway._device_availability_checker.__polling_interval,
-    )
-    sleep_time += 2
+    sleep_time = zha_gateway.global_updater.__polling_interval + 2
 
     await asyncio.sleep(sleep_time)
     await zha_gateway.async_block_till_done(wait_background_tasks=True)
 
     assert "Global updater interval skipped" in caplog.text
-    assert "Device availability checker interval skipped" in caplog.text
 
 
 async def test_global_updater_guards(
