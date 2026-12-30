@@ -2749,6 +2749,32 @@ async def test_reinitialize_after_on_remove_emits_events(
     assert event_listener.call_count == entity_count
 
 
+async def test_added_entity_state_depends_on_other_new_entity(
+    zha_gateway: Gateway,
+) -> None:
+    """Test that the state of an added entity can be read when its event is emitted."""
+    # The default tone, level and strobe selects read their value from the siren
+    zigpy_dev = await zigpy_device_from_json(
+        zha_gateway.application_controller,
+        "tests/data/devices/frient-a-s-sirzb-112-0x0000e387.json",
+    )
+    zha_device = await join_zigpy_device(zha_gateway, zigpy_dev)
+
+    entities = set(zha_device.platform_entities)
+    states = {}
+
+    def read_state(event: DeviceEntityAddedEvent) -> None:
+        entity = zha_device.get_platform_entity(event.platform, event.unique_id)
+        states[event.platform, event.unique_id] = entity.state
+
+    zha_device.on_event(DeviceEntityAddedEvent.event_type, read_state)
+
+    zha_gateway.device_reinterviewed(zigpy_dev)
+    await zha_gateway.async_block_till_done()
+
+    assert states.keys() == entities
+
+
 async def test_reinitialize_does_not_activate_live_entity_copies(
     zha_gateway: Gateway,
 ) -> None:
