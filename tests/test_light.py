@@ -2185,6 +2185,50 @@ async def test_overlapping_turn_on_last_fails(zha_gateway: Gateway) -> None:
     assert not entity.is_transitioning
 
 
+@pytest.mark.parametrize("refused", ["on_off", "light_color"])
+async def test_turn_on_refused_after_brightness(
+    zha_gateway: Gateway, refused: str
+) -> None:
+    """The brightness still fades if the light refuses the command sent after it."""
+    zha_device = await eWeLink_light_mock(zha_gateway)
+    entity = get_entity(zha_device, platform=Platform.LIGHT)
+    endpoint = zha_device.device.endpoints[1]
+    success = (0.1, zcl_f.Status.SUCCESS)
+    failure = (0.1, zcl_f.Status.FAILURE)
+    # One reply per turn on call, the last call's are later than the second's
+    replies = {
+        "level": [success, success, (0.2, zcl_f.Status.SUCCESS)],
+        "on_off": [success] * 3,
+        "light_color": [success] * 3,
+    }
+    # The first two of the three turn on calls are refused
+    replies[refused] = [failure, failure, success]
+
+    with (
+        patch.object(endpoint.level, "request", delayed_replies(replies["level"])),
+        patch.object(endpoint.on_off, "request", delayed_replies(replies["on_off"])),
+        patch.object(
+            endpoint.light_color, "request", delayed_replies(replies["light_color"])
+        ),
+    ):
+        await entity.async_turn_on(brightness=100, color_temp=300, transition=2)
+        await asyncio.sleep(2)
+        assert entity.is_transitioning
+        await asyncio.sleep(1)
+        assert not entity.is_transitioning
+
+        # A newer command is sent before the refusal: its transition counts
+        await asyncio.gather(
+            entity.async_turn_on(brightness=100, color_temp=300, transition=1),
+            entity.async_turn_on(brightness=200, color_temp=300, transition=8),
+        )
+
+    await asyncio.sleep(7.5)
+    assert entity.is_transitioning
+    await asyncio.sleep(2)
+    assert not entity.is_transitioning
+
+
 @patch(
     "zigpy.zcl.clusters.general.OnOff.request",
     new=AsyncMock(return_value=[sentinel.data, zcl_f.Status.SUCCESS]),
