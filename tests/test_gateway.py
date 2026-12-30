@@ -10,6 +10,7 @@ import pytest
 from zhaquirks.builder import QuirkBuilder
 from zigpy.application import ControllerApplication
 from zigpy.config import CONF_NWK, CONF_NWK_COUNTRY_CODE
+import zigpy.device
 from zigpy.profiles import zha
 import zigpy.types
 from zigpy.zcl.clusters import general, lighting, measurement
@@ -30,7 +31,12 @@ from tests.common import (
     zigpy_device_from_json,
 )
 from zha.application import Platform
-from zha.application.const import ZHA_GW_MSG, ZHA_GW_MSG_CONNECTION_LOST, RadioType
+from zha.application.const import (
+    ZHA_GW_MSG,
+    ZHA_GW_MSG_CONNECTION_LOST,
+    ZHA_GW_MSG_DEVICE_FULL_INIT,
+    RadioType,
+)
 from zha.application.gateway import (
     GROUP_ID_ALLOCATION_ATTEMPTS,
     MAX_ALLOCATED_GROUP_ID,
@@ -49,7 +55,12 @@ from zha.application.platforms import GroupEntity
 from zha.application.platforms.light.const import EFFECT_OFF, LightEntityFeature
 from zha.exceptions import ZHAException
 from zha.quirks import DeviceMatch, DeviceRegistry, ModelInfo, QuirkRegistryEntry
-from zha.zigbee.device import Device, DeviceEntityAddedEvent, DeviceEntityRemovedEvent
+from zha.zigbee.device import (
+    Device,
+    DeviceEntityAddedEvent,
+    DeviceEntityRemovedEvent,
+    DeviceFirmwareInfoUpdatedEvent,
+)
 from zha.zigbee.group import Group, GroupMemberReference
 
 IEEE_GROUPABLE_DEVICE = "01:2d:6f:00:0a:90:69:e8"
@@ -1169,6 +1180,86 @@ async def test_reinterview_rebuilds_in_place_when_quirk_unchanged(
     await zha_gateway.async_block_till_done()
 
     assert zha_gateway.get_device(zigpy_device.ieee) is zha_device
+
+
+@pytest.mark.parametrize(
+    ("new_version", "expected_events"),
+    [
+        (
+            0x00000010,
+            [
+                DeviceFirmwareInfoUpdatedEvent(
+                    old_firmware_version="0x00000001",
+                    new_firmware_version="0x00000010",
+                )
+            ],
+        ),
+        (0x00000001, []),
+        (None, []),
+    ],
+    ids=["changed", "unchanged", "unknown"],
+)
+@pytest.mark.parametrize("model", ["Model_A", "Model_B"], ids=["rebuild", "swap"])
+async def test_reinterview_emits_firmware_version_change(
+    zha_gateway: Gateway,
+    model: str,
+    new_version: int | None,
+    expected_events: list[DeviceFirmwareInfoUpdatedEvent],
+) -> None:
+    """A firmware version changed by a re-interview reaches the device's listeners."""
+    registry = DeviceRegistry()
+    QuirkBuilder("Fake_Manufacturer", "Model_B").add_to_registry(registry)
+
+    def create_device(model: str, version: int | None) -> zigpy.device.Device:
+        zigpy_device = create_mock_zigpy_device(
+            zha_gateway,
+            {
+                1: {
+                    SIG_EP_INPUT: [general.Basic.cluster_id],
+                    SIG_EP_OUTPUT: [general.Ota.cluster_id],
+                    SIG_EP_TYPE: zha.DeviceType.ON_OFF_SWITCH,
+                    SIG_EP_PROFILE: zha.PROFILE_ID,
+                }
+            },
+            manufacturer="Fake_Manufacturer",
+            model=model,
+            registry=registry,
+        )
+        if version is not None:
+            zigpy_device.endpoints[1].out_clusters[
+                general.Ota.cluster_id
+            ].update_attribute(
+                general.Ota.AttributeDefs.current_file_version.id, version
+            )
+        return zigpy_device
+
+    zha_device = await join_zigpy_device(
+        zha_gateway, create_device("Model_A", 0x00000001)
+    )
+    assert zha_device.firmware_version == "0x00000001"
+
+    # Home Assistant only listens to a replaced device from the full init event on
+    events: list[DeviceFirmwareInfoUpdatedEvent] = []
+    listening_to = zha_device
+    zha_device.on_event(DeviceFirmwareInfoUpdatedEvent.event_type, events.append)
+
+    def connect(event: DeviceFullInitEvent) -> None:
+        nonlocal listening_to
+        device = zha_gateway.get_device(event.device_info.ieee)
+        assert device is not None
+        if device is not listening_to:
+            listening_to = device
+            device.on_event(DeviceFirmwareInfoUpdatedEvent.event_type, events.append)
+
+    zha_gateway.on_event(ZHA_GW_MSG_DEVICE_FULL_INIT, connect)
+
+    zha_gateway.device_reinterviewed(create_device(model, new_version))
+    await zha_gateway.async_block_till_done()
+
+    new_zha_device = zha_gateway.get_device(zha_device.ieee)
+    assert (new_zha_device is not zha_device) is (model == "Model_B")
+    assert listening_to is new_zha_device
+    assert events == expected_events
 
 
 async def test_reinterview_in_place_events(zha_gateway: Gateway) -> None:
