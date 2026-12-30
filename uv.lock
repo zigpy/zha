@@ -2047,15 +2047,15 @@ testing = [
 
 [[package]]
 name = "zha-quirks"
-version = "2.5.1"
+version = "2.6.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "zha" },
     { name = "zigpy" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/f3/7e/8f319e043504948859795fc3e390dd277190a3f84058bb511585b691cc48/zha_quirks-2.5.1.tar.gz", hash = "sha256:962140182886fc065f057fd85ea136c83a1d995558e24455a2b774c1ac096af7", size = 619354, upload-time = "2026-12-02T03:03:52.962Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/5c/6a/185145f9aa2c848297ce9de424e94c07e75bf4dde677d6cab0651939bd61/zha_quirks-2.6.0.tar.gz", hash = "sha256:86be488a38c1abf1c639bd026f63c3da912479d1e4c1d0d1f007399d2f696f43", size = 638874, upload-time = "2026-12-30T10:59:22.09Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/71/5c/908756e4c6e2c8b9ebda69fbe5bae8153b2b2f25a71cc8a5ad5f0aa825f4/zha_quirks-2.5.1-py3-none-any.whl", hash = "sha256:ede399499aaa55c1c5069d2526cb95076bcf2cb5361f75717e42027396b8b981", size = 683449, upload-time = "2026-12-02T03:03:51.661Z" },
+    { url = "https://files.pythonhosted.org/packages/b2/92/7d188b0fdac672c3e216dd2375202b380d834c98706892fcb5344dec6386/zha_quirks-2.6.0-py3-none-any.whl", hash = "sha256:caf876532db749c96d2d937b9501b783ff8948ba15b1e4abf96d72663db53cf8", size = 697482, upload-time = "2026-12-30T10:59:20.661Z" },
 ]
 
 [[package]]
