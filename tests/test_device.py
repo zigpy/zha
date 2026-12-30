@@ -2,6 +2,7 @@
 
 import asyncio
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 import logging
 import time
 from typing import Any
@@ -777,6 +778,34 @@ async def test_check_available_armed_without_initialization(
 
     await _send_time_changed(zha_gateway, 3 * _CHECKIN_WAIT)
     assert zigpy_dev.endpoints[3].basic.read_attributes.await_count == 2
+    assert zha_device.available is False
+
+
+async def test_check_available_device_created_outside_event_loop(
+    zha_gateway: Gateway,
+) -> None:
+    """Test a device created without a running event loop is checked once initialized."""
+    zigpy_dev = zigpy_device_mains(zha_gateway, with_basic_cluster=True)
+    consider_unavailable_time = (
+        zha_gateway.config.config.device_options.consider_unavailable_mains
+    )
+    zigpy_dev.last_seen = time.time() - consider_unavailable_time - 2
+    basic_cluster = zigpy_dev.endpoints[3].basic
+
+    # A worker thread has no running event loop to schedule the check on
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        zha_device = executor.submit(Device.new, zigpy_dev, zha_gateway).result()
+
+    zha_device.available = True
+    await _send_time_changed(zha_gateway, 3 * _CHECKIN_WAIT)
+    assert basic_cluster.read_attributes.await_count == 0
+    assert zha_device.available is True
+
+    # The initialization schedules it: two pings, then the device is unavailable
+    await zha_device.async_initialize(from_cache=True)
+    basic_cluster.read_attributes.reset_mock()
+    await _send_time_changed(zha_gateway, 3 * _CHECKIN_WAIT)
+    assert basic_cluster.read_attributes.await_count == 2
     assert zha_device.available is False
 
 
