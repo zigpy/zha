@@ -509,6 +509,36 @@
         "kwargs": {}
       }
     ],
+    "select": [
+      {
+        "fallback_name": "Presence sensitivity",
+        "unique_id": "ab:cd:ef:12:ae:99:5e:c4-1-motion_sensitivity",
+        "migrate_unique_ids": [],
+        "platform": "select",
+        "class_name": "ZCLEnumSelectEntity",
+        "translation_key": "presence_sensitivity",
+        "translation_placeholders": null,
+        "device_class": null,
+        "state_class": null,
+        "entity_category": "config",
+        "entity_registry_enabled_default": true,
+        "enabled": true,
+        "primary": false,
+        "extra_state_attribute_names": [],
+        "device_ieee": "ab:cd:ef:12:ae:99:5e:c4",
+        "endpoint_id": 1,
+        "available": true,
+        "child_device_id": null,
+        "group_id": null,
+        "current_option": null,
+        "enum": "MotionSensitivity",
+        "options": [
+          "Low",
+          "Medium",
+          "High"
+        ]
+      }
+    ],
     "sensor": [
       {
         "fallback_name": null,

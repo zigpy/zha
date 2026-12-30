@@ -179,7 +179,7 @@
               "id": "0x0001",
               "name": "zone_type",
               "zcl_type": "enum16",
-              "value": 40
+              "value": 43
             }
           ]
         },
@@ -334,7 +334,7 @@
         "class_name": "IASZone",
         "translation_key": null,
         "translation_placeholders": null,
-        "device_class": "smoke",
+        "device_class": "carbon_monoxide",
         "state_class": null,
         "entity_category": null,
         "entity_registry_enabled_default": true,

@@ -422,7 +422,7 @@
       "in_clusters": [
         {
           "cluster_id": "0xfc01",
-          "endpoint_attribute": "manufacturer_specific",
+          "endpoint_attribute": "shelly_rpc",
           "attributes": []
         },
         {

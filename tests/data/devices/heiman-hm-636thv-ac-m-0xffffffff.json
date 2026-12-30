@@ -606,7 +606,7 @@
         "unit": "%",
         "battery_size": "Unknown",
         "battery_quantity": 1,
-        "battery_voltage": 25.5
+        "battery_voltage": null
       },
       {
         "fallback_name": null,

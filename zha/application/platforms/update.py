@@ -7,23 +7,18 @@ from dataclasses import dataclass
 from enum import IntFlag, StrEnum
 import itertools
 import logging
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any
 
 from zigpy.exceptions import DeliveryError
 from zigpy.ota import OtaImagesResult, OtaImageWithMetadata
-from zigpy.zcl import (
-    AttributeReadEvent,
-    AttributeReportedEvent,
-    AttributeUpdatedEvent,
-    AttributeWrittenEvent,
-    OtaImageAvailableEvent,
-)
+from zigpy.zcl import OtaImageAvailableEvent
 from zigpy.zcl.clusters.general import Ota
 from zigpy.zcl.foundation import Status
 
 from zha.application import Platform
 from zha.application.platforms import (
     AttrConfig,
+    AttributeEvent,
     BaseEntityState,
     ClusterConfig,
     ClusterMatch,
@@ -56,16 +51,6 @@ class UpdateEntityFeature(IntFlag):
     PROGRESS = 4
     BACKUP = 8
     RELEASE_NOTES = 16
-
-
-ATTR_INSTALLED_VERSION: Final = "installed_version"
-ATTR_IN_PROGRESS: Final = "in_progress"
-ATTR_UPDATE_PERCENTAGE: Final = "update_percentage"
-ATTR_LATEST_VERSION: Final = "latest_version"
-ATTR_RELEASE_SUMMARY: Final = "release_summary"
-ATTR_RELEASE_NOTES: Final = "release_notes"
-ATTR_RELEASE_URL: Final = "release_url"
-ATTR_VERSION: Final = "version"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -175,13 +160,7 @@ class BaseFirmwareUpdateEntity(PlatformEntity, ABC):
         """Flag supported features."""
         return self._attr_supported_features
 
-    def handle_attribute_updated(
-        self,
-        event: AttributeReadEvent
-        | AttributeReportedEvent
-        | AttributeUpdatedEvent
-        | AttributeWrittenEvent,
-    ) -> None:
+    def handle_attribute_updated(self, event: AttributeEvent) -> None:
         """Handle attribute updates on the OTA cluster."""
         if event.attribute_id == Ota.AttributeDefs.current_file_version.id:
             self._attr_installed_version = f"0x{event.value:08x}"
@@ -410,17 +389,7 @@ class FirmwareUpdateEntity(BaseFirmwareUpdateEntity, ZclPlatformEntity):
         """Call when entity is added."""
         super().on_add()
 
-        for event_type in (
-            AttributeReadEvent,
-            AttributeReportedEvent,
-            AttributeUpdatedEvent,
-            AttributeWrittenEvent,
-        ):
-            self._on_remove_callbacks.append(
-                self._cluster.on_event(
-                    event_type.event_type, self.handle_attribute_updated
-                )
-            )
+        self._listen_to_attribute_events(self._cluster, self.handle_attribute_updated)
         self._on_remove_callbacks.append(
             self._cluster.on_event(
                 OtaImageAvailableEvent.event_type,
