@@ -123,6 +123,15 @@ async def write_attributes_safe(
             )
 
 
+def raise_for_command_status(result: Any, action: str) -> None:
+    """Raise if the device answered a command with a failure status."""
+    if (
+        isinstance(result, foundation.DefaultResponse)
+        and result.status != foundation.Status.SUCCESS
+    ):
+        raise ZHAException(f"Failed to {action}: {result.status}")
+
+
 async def get_matched_clusters(
     source_zha_device: BaseDevice, target_zha_device: BaseDevice
 ) -> list[BindingPair]:
