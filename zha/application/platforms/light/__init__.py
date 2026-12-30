@@ -504,13 +504,18 @@ class BaseSharedLight(BaseLight):
             brightness is None
             and (self._off_with_transition or new_color_provided_while_off)
             and self._off_brightness is not None
+            and self._off_brightness > 1
         ):
             brightness = self._off_brightness
 
         if brightness is not None:
             level = min(254, brightness)
         else:
-            level = self._brightness or 254
+            stored_level = self._brightness
+            # turn_off(transition=...) stores 1 so the entity matches a bulb whose
+            # current level is 1 after a fade to 0. Move to Level with On/Off to
+            # that level leaves the bulb off, so it is not a level to turn back on at.
+            level = 254 if stored_level is None or stored_level <= 1 else stored_level
 
         t_log = {}
 
@@ -725,15 +730,17 @@ class BaseSharedLight(BaseLight):
             self._state = False
 
             if brightness_supported and not self._off_with_transition:
-                # store current brightness so that the next turn_on uses it:
-                # when using "enhanced turn on"
-                self._off_brightness = self._brightness
+                # store current brightness so that the next turn_on uses it.
+                # Level 1 is the post-fade placeholder written below, not a level
+                # to restore, and an unknown level must not wipe a saved one.
+                if self._brightness is not None and self._brightness > 1:
+                    self._off_brightness = self._brightness
                 if transition is not None:
                     # save for when calling turn_on without a brightness:
                     # current_level is set to 1 after transitioning to level 0,
                     # needed for correct state with light groups
                     self._brightness = 1
-                    self._off_with_transition = transition is not None
+                    self._off_with_transition = True
 
             self.maybe_emit_state_changed_event()
         finally:
