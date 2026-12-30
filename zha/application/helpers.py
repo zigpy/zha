@@ -13,8 +13,7 @@ from dataclasses import dataclass
 import datetime as dt
 import enum
 import logging
-import re
-from typing import TYPE_CHECKING, Any, ParamSpec, TypeVar
+from typing import TYPE_CHECKING, Any
 
 import voluptuous as vol
 import zigpy.exceptions
@@ -36,7 +35,6 @@ from zha.application.const import (
     CONF_DEFAULT_CONSIDER_UNAVAILABLE_BATTERY,
     CONF_DEFAULT_CONSIDER_UNAVAILABLE_MAINS,
 )
-from zha.async_ import gather_with_limited_concurrency
 from zha.decorators import periodic
 from zha.exceptions import ZHAException
 
@@ -44,9 +42,6 @@ if TYPE_CHECKING:
     from zha.application.gateway import Gateway
     from zha.zigbee.device import BaseDevice
 
-_T = TypeVar("_T")
-_R = TypeVar("_R")
-_P = ParamSpec("_P")
 _LOGGER = logging.getLogger(__name__)
 
 # Clusters that make sense as direct device-to-device binding pairs (e.g. a
@@ -113,15 +108,28 @@ async def write_attributes_safe(
     res = await cluster.write_attributes(attributes, manufacturer=manufacturer)
     for record in res[0]:
         if record.status != foundation.Status.SUCCESS:
-            try:
+            # An ID can have several definitions, so check the given attributes first
+            names = {cluster.find_attribute(attr).id: attr for attr in attributes}
+            if record.attrid in names:
+                name = names[record.attrid]
+            elif record.attrid in cluster.attributes:
+                # Some quirks write other attributes than the given ones
                 name = cluster.attributes[record.attrid].name
-                value = attributes.get(name, "unknown")
-            except KeyError:
+            else:
                 name = f"0x{record.attrid:04x}"
-                value = "unknown"
+            value = attributes.get(name, "unknown")
             raise ZHAException(
                 f"Failed to write attribute {name}={value}: {record.status}",
             )
+
+
+def raise_for_command_status(result: Any, action: str) -> None:
+    """Raise if the device answered a command with a failure status."""
+    if (
+        isinstance(result, foundation.DefaultResponse)
+        and result.status != foundation.Status.SUCCESS
+    ):
+        raise ZHAException(f"Failed to {action}: {result.status}")
 
 
 async def get_matched_clusters(
@@ -190,11 +198,22 @@ def convert_zcl_value(value: Any, field_type: Any) -> Any:
             if isinstance(value, str)
             else field_type(value)
         )
-    elif issubclass(field_type, zigpy.types.SerializableBytes):
-        if value.startswith(("b'", 'b"')):
-            value = ast.literal_eval(value)
-        else:
-            value = bytes.fromhex(value)
+    elif issubclass(field_type, zigpy.types.SerializableBytes) or (
+        # Octet strings (`LVBytes` and its variants) use the `bytes` constructor,
+        # which can't take text without an encoding and turns an int into that many
+        # zero bytes. Types with a constructor of their own parse their input
+        issubclass(field_type, bytes) and field_type.__new__ is bytes.__new__
+    ):
+        if isinstance(value, str):
+            if value.startswith(("b'", 'b"')):
+                value = ast.literal_eval(value)
+            else:
+                value = bytes.fromhex(value)
+        elif isinstance(value, int):
+            raise TypeError(
+                f"{value!r} is not a valid {field_type.__name__}:"
+                " expected a hex string or a bytes literal"
+            )
 
         value = field_type(value)
     elif issubclass(field_type, int):
@@ -266,69 +285,18 @@ def convert_install_code(value: str) -> zigpy.types.KeyData:
     if len(code) != 18:  # 16 byte code + 2 crc bytes
         raise vol.Invalid("invalid length of the install code")
 
-    link_key = zigpy.util.convert_install_code(code)
-    if link_key is None:
-        raise vol.Invalid("invalid install code")
-
-    return link_key
-
-
-QR_CODES = (
-    # Consciot
-    r"^([\da-fA-F]{16})\|([\da-fA-F]{36})$",
-    # Enbrighten
-    r"""
-        ^Z:
-        ([0-9a-fA-F]{16})  # IEEE address
-        \$I:
-        ([0-9a-fA-F]{36})  # install code
-        $
-    """,
-    # Aqara
-    r"""
-        \$A:
-        ([0-9a-fA-F]{16})  # IEEE address
-        \$I:
-        ([0-9a-fA-F]{36})  # install code
-        $
-    """,
-    # Bosch
-    r"""
-        ^RB01SG
-        [0-9a-fA-F]{34}
-        ([0-9a-fA-F]{16}) # IEEE address
-        DLK
-        ([0-9a-fA-F]{36}|[0-9a-fA-F]{32}) # install code / link key
-        $
-    """,
-)
+    try:
+        return zigpy.util.convert_install_code(code)
+    except ValueError as exc:
+        raise vol.Invalid("invalid install code") from exc
 
 
 def qr_to_install_code(qr_code: str) -> tuple[zigpy.types.EUI64, zigpy.types.KeyData]:
-    """Try to parse the QR code.
-
-    if successful, return a tuple of a EUI64 address and install code.
-    """
-
-    for code_pattern in QR_CODES:
-        match = re.search(code_pattern, qr_code, re.VERBOSE)
-        if match is None:
-            continue
-
-        ieee_hex = binascii.unhexlify(match[1])
-        ieee = zigpy.types.EUI64(ieee_hex[::-1])
-
-        # Bosch supplies (A) device specific link key (DSLK) or (A) install code + crc
-        if "RB01SG" in code_pattern and len(match[2]) == 32:
-            link_key_hex = binascii.unhexlify(match[2])
-            link_key = zigpy.types.KeyData(link_key_hex)
-            return ieee, link_key
-        install_code = match[2]
-        # install_code sanity check
-        link_key = convert_install_code(install_code)
-        return ieee, link_key
-
-    raise vol.Invalid(f"couldn't convert qr code: {qr_code}")
+    """Parse an install code QR code into the IEEE address and link key."""
+    try:
+        return zigpy.util.parse_install_code_qr(qr_code)
+    except ValueError as exc:
+        raise vol.Invalid(f"couldn't convert qr code: {qr_code}") from exc
 
 
 @dataclass(kw_only=True, slots=True)
@@ -508,57 +476,3 @@ class GlobalUpdater:
         else:
             _LOGGER.debug("Global updater interval skipped")
         _LOGGER.debug("Global updater interval finished")
-
-
-class DeviceAvailabilityChecker:
-    """Device availability checker for ZHA."""
-
-    _REFRESH_INTERVAL = (30, 45)
-    __polling_interval: int
-
-    def __init__(self, gateway: Gateway):
-        """Initialize the DeviceAvailabilityChecker."""
-        self._gateway: Gateway = gateway
-        self._device_availability_task_handle: asyncio.Task | None = None
-
-    def start(self) -> None:
-        """Start the device availability checker."""
-        self._device_availability_task_handle = (
-            self._gateway.async_create_background_task(
-                self.check_device_availability(),
-                name=f"device-availability-checker_{self.__class__.__name__}",
-                eager_start=True,
-                untracked=True,
-            )
-        )
-        _LOGGER.debug(
-            "started device availability checker with an interval of %s seconds",
-            getattr(self, "__polling_interval"),
-        )
-
-    def stop(self) -> None:
-        """Stop the device availability checker."""
-        _LOGGER.debug("stopping device availability checker")
-        if self._device_availability_task_handle:
-            self._device_availability_task_handle.cancel()
-            self._device_availability_task_handle = None
-        _LOGGER.debug("device availability checker stopped")
-
-    @periodic(_REFRESH_INTERVAL)
-    async def check_device_availability(self):
-        """Check device availability."""
-        _LOGGER.debug("Device availability checker interval starting")
-        if self._gateway.config.allow_polling:
-            _LOGGER.debug("Checking device availability")
-            # 20 because most devices will not make remote calls
-            await gather_with_limited_concurrency(
-                20,
-                *(
-                    dev._check_available()
-                    for dev in self._gateway.devices.values()
-                    if not dev.is_coordinator
-                ),
-            )
-            _LOGGER.debug("Device availability checker interval finished")
-        else:
-            _LOGGER.debug("Device availability checker interval skipped")

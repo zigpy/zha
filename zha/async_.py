@@ -6,31 +6,13 @@ import asyncio
 from asyncio import AbstractEventLoop, Future, Semaphore, Task, gather, get_running_loop
 from collections.abc import Awaitable, Callable, Collection, Coroutine, Iterable
 import contextlib
-from dataclasses import dataclass
-import enum
 import functools
-from functools import cached_property
-import inspect
 import logging
 import time
-from typing import (
-    TYPE_CHECKING,
-    Any,
-    Final,
-    Generic,
-    ParamSpec,
-    TypeVar,
-    TypeVarTuple,
-    cast,
-)
+from typing import Any, Final
 
 from zigpy.types.named import EUI64
 
-_T = TypeVar("_T")
-_R = TypeVar("_R")
-_R_co = TypeVar("_R_co", covariant=True)
-_P = ParamSpec("_P")
-_Ts = TypeVarTuple("_Ts")
 BLOCK_LOG_TIMEOUT: Final[int] = 60
 
 _LOGGER = logging.getLogger(__name__)
@@ -75,71 +57,6 @@ def cancelling(task: Future[Any]) -> bool:
     return bool((cancelling_ := getattr(task, "cancelling", None)) and cancelling_())
 
 
-@enum.unique
-class ZHAJobType(enum.Enum):
-    """Represent a job type."""
-
-    Coroutinefunction = 1
-    Callback = 2
-
-
-class ZHAJob(Generic[_P, _R_co]):  # noqa: UP046
-    """Represent a job to be run later.
-
-    We check the callable type in advance
-    so we can avoid checking it every time
-    we run the job.
-    """
-
-    def __init__(
-        self,
-        target: Callable[_P, _R_co],
-        name: str | None = None,
-        *,
-        cancel_on_shutdown: bool | None = None,
-        job_type: ZHAJobType | None = None,
-    ) -> None:
-        """Create a job object."""
-        self.target = target
-        self.name = name
-        self._cancel_on_shutdown = cancel_on_shutdown
-        self._job_type = job_type
-
-    @cached_property
-    def job_type(self) -> ZHAJobType:
-        """Return the job type."""
-        return self._job_type or get_zhajob_callable_job_type(self.target)
-
-    @property
-    def cancel_on_shutdown(self) -> bool | None:
-        """Return if the job should be cancelled on shutdown."""
-        return self._cancel_on_shutdown
-
-    def __repr__(self) -> str:
-        """Return the job."""
-        return f"<Job {self.name} {self.job_type} {self.target}>"
-
-
-@dataclass(frozen=True)
-class ZHAJobWithArgs:
-    """Container for a ZHAJob and arguments."""
-
-    job: ZHAJob[..., Coroutine[Any, Any, Any] | Any]
-    args: Iterable[Any]
-
-
-def get_zhajob_callable_job_type(target: Callable[..., Any]) -> ZHAJobType:
-    """Determine the job type from the callable."""
-    # Check for partials to properly determine if coroutine function
-    while isinstance(target, functools.partial):
-        target = target.func
-
-    if inspect.iscoroutinefunction(target):
-        return ZHAJobType.Coroutinefunction
-    else:
-        return ZHAJobType.Callback
-
-
 class AsyncUtilMixin:
     """Mixin for dealing with async stuff."""
 
@@ -167,7 +84,6 @@ class AsyncUtilMixin:
         await _cancel_tasks(self._tracked_completable_tasks)
         await _cancel_tasks(self._device_init_tasks.values())
         await _cancel_tasks(self._untracked_background_tasks)
-        self._cancel_cancellable_timers()
 
     async def async_block_till_done(self, wait_background_tasks: bool = False) -> None:
         """Block until all pending work is done."""
@@ -219,70 +135,6 @@ class AsyncUtilMixin:
         self._tracked_completable_tasks.add(task)
         task.add_done_callback(self._tracked_completable_tasks.remove)
 
-    def _cancel_cancellable_timers(self) -> None:
-        """Cancel timer handles marked as cancellable."""
-        # pylint: disable-next=protected-access
-        handles: Iterable[asyncio.TimerHandle] = self.loop._scheduled  # type: ignore[attr-defined]
-        for handle in handles:
-            if (
-                not handle.cancelled()
-                and (args := handle._args)  # pylint: disable=protected-access
-                and type(job := args[0]) is ZHAJob
-                and job.cancel_on_shutdown
-            ):
-                handle.cancel()
-
-    def async_add_zha_job(
-        self,
-        zhajob: ZHAJob[..., Coroutine[Any, Any, _R] | _R],
-        *args: Any,
-        eager_start: bool = False,
-        background: bool = False,
-    ) -> asyncio.Future[_R] | asyncio.Task[_R] | None:
-        """Add a ZHAJob from within the event loop.
-
-        If eager_start is True, coroutine functions will be scheduled eagerly.
-        If background is True, the task will created as a background task.
-
-        This method must be run in the event loop.
-        zhajob: ZHAJob to call.
-        args: parameters for method to call.
-        """
-        task: asyncio.Future[_R]
-        # This code path is performance sensitive and uses
-        # if TYPE_CHECKING to avoid the overhead of constructing
-        # the type used for the cast. For history see:
-        # https://github.com/home-assistant/core/pull/71960
-        if zhajob.job_type is ZHAJobType.Callback:
-            if TYPE_CHECKING:
-                zhajob.target = cast(Callable[..., _R], zhajob.target)
-            self.loop.call_soon(zhajob.target, *args)
-            return None
-
-        if TYPE_CHECKING:
-            zhajob.target = cast(Callable[..., Coroutine[Any, Any, _R]], zhajob.target)
-
-        # Use loop.create_task
-        # to avoid the extra function call in asyncio.create_task.
-        if eager_start:
-            task = create_eager_task(
-                zhajob.target(*args),
-                name=zhajob.name,
-                loop=self.loop,
-            )
-            if task.done():
-                return task
-        else:
-            task = self.loop.create_task(zhajob.target(*args), name=zhajob.name)
-
-        task_bucket = (
-            self._background_tasks if background else self._tracked_completable_tasks
-        )
-        task_bucket.add(task)
-        task.add_done_callback(task_bucket.remove)
-
-        return task
-
     def create_task(
         self, target: Coroutine[Any, Any, Any], name: str | None = None
     ) -> None:
@@ -294,12 +146,12 @@ class AsyncUtilMixin:
             functools.partial(self.async_create_task, target, name, eager_start=True)
         )
 
-    def async_create_task(
+    def async_create_task[R](
         self,
-        target: Coroutine[Any, Any, _R],
+        target: Coroutine[Any, Any, R],
         name: str | None = None,
         eager_start: bool = False,
-    ) -> asyncio.Task[_R]:
+    ) -> asyncio.Task[R]:
         """Create a task from within the event loop.
 
         This method must be run in the event loop. If you are using this in your
@@ -315,17 +167,16 @@ class AsyncUtilMixin:
             # Use loop.create_task
             # to avoid the extra function call in asyncio.create_task.
             task = self.loop.create_task(target, name=name)
-        self._tracked_completable_tasks.add(task)
-        task.add_done_callback(self._tracked_completable_tasks.remove)
+        self.track_task(task)
         return task
 
-    def async_create_background_task(
+    def async_create_background_task[R](
         self,
-        target: Coroutine[Any, Any, _R],
+        target: Coroutine[Any, Any, R],
         name: str,
         eager_start: bool = False,
         untracked: bool = False,
-    ) -> asyncio.Task[_R]:
+    ) -> asyncio.Task[R]:
         """Create a task from within the event loop.
 
         This type of task is for background tasks that usually run for
@@ -358,9 +209,9 @@ class AsyncUtilMixin:
         task.add_done_callback(task_bucket.remove)
         return task
 
-    def async_add_executor_job(
-        self, target: Callable[..., _T], *args: Any
-    ) -> asyncio.Future[_T]:
+    def async_add_executor_job[T](
+        self, target: Callable[..., T], *args: Any
+    ) -> asyncio.Future[T]:
         """Add an executor job from within the event loop."""
         task = self.loop.run_in_executor(None, target, *args)
         tracked = asyncio.current_task() in self._tracked_completable_tasks
@@ -370,36 +221,3 @@ class AsyncUtilMixin:
         task_bucket.add(task)
         task.add_done_callback(task_bucket.remove)
         return task
-
-    def async_run_zha_job(
-        self,
-        zhajob: ZHAJob[..., Coroutine[Any, Any, _R] | _R],
-        *args: Any,
-        background: bool = False,
-        eager_start: bool = True,
-    ) -> asyncio.Future[_R] | asyncio.Task[_R] | None:
-        """Run a ZHAJob from within the event loop.
-
-        This method must be run in the event loop.
-
-        If background is True, the task will created as a background task.
-
-        zhajob: ZHAJob
-        args: parameters for method to call.
-        """
-        # This code path is performance sensitive and uses
-        # if TYPE_CHECKING to avoid the overhead of constructing
-        # the type used for the cast. For history see:
-        # https://github.com/home-assistant/core/pull/71960
-        if zhajob.job_type is ZHAJobType.Callback:
-            if TYPE_CHECKING:
-                zhajob.target = cast(Callable[..., _R], zhajob.target)
-            zhajob.target(*args)
-            return None
-
-        return self.async_add_zha_job(
-            zhajob,
-            *args,
-            eager_start=eager_start,
-            background=background,
-        )

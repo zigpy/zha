@@ -47,7 +47,12 @@ from zha.application.platforms.climate import (
     Thermostat as ThermostatEntity,
     ZehnderThermostat,
 )
-from zha.application.platforms.climate.const import SEQ_FAN_MODES, FanState, HVACMode
+from zha.application.platforms.climate.const import (
+    SEQ_FAN_MODES,
+    ClimateEntityFeature,
+    FanState,
+    HVACMode,
+)
 from zha.application.platforms.number import NumberConfigurationEntity
 from zha.application.platforms.sensor import (
     Sensor,
@@ -274,7 +279,9 @@ async def test_climate_local_temperature(
     )
     assert entity.state.current_temperature is None
 
-    await send_attributes_report(zha_gateway, thrm_cluster, {0: 2100})
+    await send_attributes_report(
+        zha_gateway, thrm_cluster, {Thermostat.AttributeDefs.local_temperature: 2100}
+    )
     assert entity.state.current_temperature == 21.0
 
 
@@ -292,7 +299,7 @@ async def test_climate_outdoor_temperature(
     await send_attributes_report(
         zha_gateway,
         thrm_cluster,
-        {Thermostat.AttributeDefs.outdoor_temperature.id: 2150},
+        {Thermostat.AttributeDefs.outdoor_temperature: 2150},
     )
     assert entity.state.outdoor_temperature == 21.5
 
@@ -320,7 +327,9 @@ async def test_climate_hvac_action_running_state(
     assert sensor_entity.state.native_value == "off"
 
     await send_attributes_report(
-        zha_gateway, thrm_cluster, {0x001E: Thermostat.RunningMode.Off}
+        zha_gateway,
+        thrm_cluster,
+        {Thermostat.AttributeDefs.running_mode: Thermostat.RunningMode.Off},
     )
     await zha_gateway.async_block_till_done(wait_background_tasks=True)
     assert entity.state.hvac_action == "off"
@@ -328,7 +337,9 @@ async def test_climate_hvac_action_running_state(
     assert len(subscriber1.mock_calls) == len(subscriber2.mock_calls) == 0
 
     await send_attributes_report(
-        zha_gateway, thrm_cluster, {0x001C: Thermostat.SystemMode.Auto}
+        zha_gateway,
+        thrm_cluster,
+        {Thermostat.AttributeDefs.system_mode: Thermostat.SystemMode.Auto},
     )
     await zha_gateway.async_block_till_done(wait_background_tasks=True)
     assert entity.state.hvac_action == "idle"
@@ -336,7 +347,9 @@ async def test_climate_hvac_action_running_state(
     assert len(subscriber1.mock_calls) == len(subscriber2.mock_calls) == 1
 
     await send_attributes_report(
-        zha_gateway, thrm_cluster, {0x001E: Thermostat.RunningMode.Cool}
+        zha_gateway,
+        thrm_cluster,
+        {Thermostat.AttributeDefs.running_mode: Thermostat.RunningMode.Cool},
     )
     await zha_gateway.async_block_till_done(wait_background_tasks=True)
     assert entity.state.hvac_action == "cooling"
@@ -344,7 +357,9 @@ async def test_climate_hvac_action_running_state(
     assert len(subscriber1.mock_calls) == len(subscriber2.mock_calls) == 2
 
     await send_attributes_report(
-        zha_gateway, thrm_cluster, {0x001E: Thermostat.RunningMode.Heat}
+        zha_gateway,
+        thrm_cluster,
+        {Thermostat.AttributeDefs.running_mode: Thermostat.RunningMode.Heat},
     )
     await zha_gateway.async_block_till_done(wait_background_tasks=True)
     assert entity.state.hvac_action == "heating"
@@ -352,7 +367,9 @@ async def test_climate_hvac_action_running_state(
     assert len(subscriber1.mock_calls) == len(subscriber2.mock_calls) == 3
 
     await send_attributes_report(
-        zha_gateway, thrm_cluster, {0x001E: Thermostat.RunningMode.Off}
+        zha_gateway,
+        thrm_cluster,
+        {Thermostat.AttributeDefs.running_mode: Thermostat.RunningMode.Off},
     )
     await zha_gateway.async_block_till_done(wait_background_tasks=True)
     assert entity.state.hvac_action == "idle"
@@ -360,7 +377,9 @@ async def test_climate_hvac_action_running_state(
     assert len(subscriber1.mock_calls) == len(subscriber2.mock_calls) == 4
 
     await send_attributes_report(
-        zha_gateway, thrm_cluster, {0x0029: Thermostat.RunningState.Fan_State_On}
+        zha_gateway,
+        thrm_cluster,
+        {Thermostat.AttributeDefs.running_state: Thermostat.RunningState.Fan_State_On},
     )
     await zha_gateway.async_block_till_done(wait_background_tasks=True)
     assert entity.state.hvac_action == "fan"
@@ -457,55 +476,81 @@ async def test_climate_hvac_action_running_state_zen(
     assert sensor_entity.state.native_value is None
 
     await send_attributes_report(
-        zha_gateway, thrm_cluster, {0x0029: Thermostat.RunningState.Cool_2nd_Stage_On}
+        zha_gateway,
+        thrm_cluster,
+        {
+            Thermostat.AttributeDefs.running_state: Thermostat.RunningState.Cool_2nd_Stage_On
+        },
     )
     assert entity.state.hvac_action == "cooling"
     assert sensor_entity.state.native_value == "cooling"
 
     await send_attributes_report(
-        zha_gateway, thrm_cluster, {0x0029: Thermostat.RunningState.Fan_State_On}
+        zha_gateway,
+        thrm_cluster,
+        {Thermostat.AttributeDefs.running_state: Thermostat.RunningState.Fan_State_On},
     )
     assert entity.state.hvac_action == "fan"
     assert sensor_entity.state.native_value == "fan"
 
     await send_attributes_report(
-        zha_gateway, thrm_cluster, {0x0029: Thermostat.RunningState.Heat_2nd_Stage_On}
+        zha_gateway,
+        thrm_cluster,
+        {
+            Thermostat.AttributeDefs.running_state: Thermostat.RunningState.Heat_2nd_Stage_On
+        },
     )
     assert entity.state.hvac_action == "heating"
     assert sensor_entity.state.native_value == "heating"
 
     await send_attributes_report(
-        zha_gateway, thrm_cluster, {0x0029: Thermostat.RunningState.Fan_2nd_Stage_On}
+        zha_gateway,
+        thrm_cluster,
+        {
+            Thermostat.AttributeDefs.running_state: Thermostat.RunningState.Fan_2nd_Stage_On
+        },
     )
     assert entity.state.hvac_action == "fan"
     assert sensor_entity.state.native_value == "fan"
 
     await send_attributes_report(
-        zha_gateway, thrm_cluster, {0x0029: Thermostat.RunningState.Cool_State_On}
+        zha_gateway,
+        thrm_cluster,
+        {Thermostat.AttributeDefs.running_state: Thermostat.RunningState.Cool_State_On},
     )
     assert entity.state.hvac_action == "cooling"
     assert sensor_entity.state.native_value == "cooling"
 
     await send_attributes_report(
-        zha_gateway, thrm_cluster, {0x0029: Thermostat.RunningState.Fan_3rd_Stage_On}
+        zha_gateway,
+        thrm_cluster,
+        {
+            Thermostat.AttributeDefs.running_state: Thermostat.RunningState.Fan_3rd_Stage_On
+        },
     )
     assert entity.state.hvac_action == "fan"
     assert sensor_entity.state.native_value == "fan"
 
     await send_attributes_report(
-        zha_gateway, thrm_cluster, {0x0029: Thermostat.RunningState.Heat_State_On}
+        zha_gateway,
+        thrm_cluster,
+        {Thermostat.AttributeDefs.running_state: Thermostat.RunningState.Heat_State_On},
     )
     assert entity.state.hvac_action == "heating"
     assert sensor_entity.state.native_value == "heating"
 
     await send_attributes_report(
-        zha_gateway, thrm_cluster, {0x0029: Thermostat.RunningState.Idle}
+        zha_gateway,
+        thrm_cluster,
+        {Thermostat.AttributeDefs.running_state: Thermostat.RunningState.Idle},
     )
     assert entity.state.hvac_action == "off"
     assert sensor_entity.state.native_value == "off"
 
     await send_attributes_report(
-        zha_gateway, thrm_cluster, {0x001C: Thermostat.SystemMode.Heat}
+        zha_gateway,
+        thrm_cluster,
+        {Thermostat.AttributeDefs.system_mode: Thermostat.SystemMode.Heat},
     )
     assert entity.state.hvac_action == "idle"
     assert sensor_entity.state.native_value == "idle"
@@ -528,47 +573,73 @@ async def test_climate_hvac_action_running_state_zehnder(
     assert entity.state.hvac_action is None
 
     await send_attributes_report(
-        zha_gateway, thrm_cluster, {0x0029: Thermostat.RunningState.Cool_2nd_Stage_On}
+        zha_gateway,
+        thrm_cluster,
+        {
+            Thermostat.AttributeDefs.running_state: Thermostat.RunningState.Cool_2nd_Stage_On
+        },
     )
     assert entity.state.hvac_action == "cooling"
 
     await send_attributes_report(
-        zha_gateway, thrm_cluster, {0x0029: Thermostat.RunningState.Fan_State_On}
+        zha_gateway,
+        thrm_cluster,
+        {Thermostat.AttributeDefs.running_state: Thermostat.RunningState.Fan_State_On},
     )
     assert entity.state.hvac_action == "fan"
 
     await send_attributes_report(
-        zha_gateway, thrm_cluster, {0x0029: Thermostat.RunningState.Heat_2nd_Stage_On}
+        zha_gateway,
+        thrm_cluster,
+        {
+            Thermostat.AttributeDefs.running_state: Thermostat.RunningState.Heat_2nd_Stage_On
+        },
     )
     assert entity.state.hvac_action == "heating"
 
     await send_attributes_report(
-        zha_gateway, thrm_cluster, {0x0029: Thermostat.RunningState.Fan_2nd_Stage_On}
+        zha_gateway,
+        thrm_cluster,
+        {
+            Thermostat.AttributeDefs.running_state: Thermostat.RunningState.Fan_2nd_Stage_On
+        },
     )
     assert entity.state.hvac_action == "fan"
 
     await send_attributes_report(
-        zha_gateway, thrm_cluster, {0x0029: Thermostat.RunningState.Cool_State_On}
+        zha_gateway,
+        thrm_cluster,
+        {Thermostat.AttributeDefs.running_state: Thermostat.RunningState.Cool_State_On},
     )
     assert entity.state.hvac_action == "cooling"
 
     await send_attributes_report(
-        zha_gateway, thrm_cluster, {0x0029: Thermostat.RunningState.Fan_3rd_Stage_On}
+        zha_gateway,
+        thrm_cluster,
+        {
+            Thermostat.AttributeDefs.running_state: Thermostat.RunningState.Fan_3rd_Stage_On
+        },
     )
     assert entity.state.hvac_action == "fan"
 
     await send_attributes_report(
-        zha_gateway, thrm_cluster, {0x0029: Thermostat.RunningState.Heat_State_On}
+        zha_gateway,
+        thrm_cluster,
+        {Thermostat.AttributeDefs.running_state: Thermostat.RunningState.Heat_State_On},
     )
     assert entity.state.hvac_action == "heating"
 
     await send_attributes_report(
-        zha_gateway, thrm_cluster, {0x0029: Thermostat.RunningState.Idle}
+        zha_gateway,
+        thrm_cluster,
+        {Thermostat.AttributeDefs.running_state: Thermostat.RunningState.Idle},
     )
     assert entity.state.hvac_action == "off"
 
     await send_attributes_report(
-        zha_gateway, thrm_cluster, {0x001C: Thermostat.SystemMode.Heat}
+        zha_gateway,
+        thrm_cluster,
+        {Thermostat.AttributeDefs.system_mode: Thermostat.SystemMode.Heat},
     )
     assert entity.state.hvac_action == "idle"
 
@@ -635,24 +706,36 @@ async def test_climate_hvac_action_pi_demand(
 
     assert entity.state.hvac_action is None
 
-    await send_attributes_report(zha_gateway, thrm_cluster, {0x0007: 10})
+    await send_attributes_report(
+        zha_gateway, thrm_cluster, {Thermostat.AttributeDefs.pi_cooling_demand: 10}
+    )
     assert entity.state.hvac_action == "cooling"
 
-    await send_attributes_report(zha_gateway, thrm_cluster, {0x0008: 20})
+    await send_attributes_report(
+        zha_gateway, thrm_cluster, {Thermostat.AttributeDefs.pi_heating_demand: 20}
+    )
     assert entity.state.hvac_action == "heating"
 
-    await send_attributes_report(zha_gateway, thrm_cluster, {0x0007: 0})
-    await send_attributes_report(zha_gateway, thrm_cluster, {0x0008: 0})
+    await send_attributes_report(
+        zha_gateway, thrm_cluster, {Thermostat.AttributeDefs.pi_cooling_demand: 0}
+    )
+    await send_attributes_report(
+        zha_gateway, thrm_cluster, {Thermostat.AttributeDefs.pi_heating_demand: 0}
+    )
 
     assert entity.state.hvac_action == "off"
 
     await send_attributes_report(
-        zha_gateway, thrm_cluster, {0x001C: Thermostat.SystemMode.Heat}
+        zha_gateway,
+        thrm_cluster,
+        {Thermostat.AttributeDefs.system_mode: Thermostat.SystemMode.Heat},
     )
     assert entity.state.hvac_action == "idle"
 
     await send_attributes_report(
-        zha_gateway, thrm_cluster, {0x001C: Thermostat.SystemMode.Cool}
+        zha_gateway,
+        thrm_cluster,
+        {Thermostat.AttributeDefs.system_mode: Thermostat.SystemMode.Cool},
     )
     assert entity.state.hvac_action == "idle"
 
@@ -682,15 +765,21 @@ async def test_hvac_mode(
 
     assert entity.state.hvac_mode == "off"
 
-    await send_attributes_report(zha_gateway, thrm_cluster, {0x001C: sys_mode})
+    await send_attributes_report(
+        zha_gateway, thrm_cluster, {Thermostat.AttributeDefs.system_mode: sys_mode}
+    )
     assert entity.state.hvac_mode == hvac_mode
 
     await send_attributes_report(
-        zha_gateway, thrm_cluster, {0x001C: Thermostat.SystemMode.Off}
+        zha_gateway,
+        thrm_cluster,
+        {Thermostat.AttributeDefs.system_mode: Thermostat.SystemMode.Off},
     )
     assert entity.state.hvac_mode == "off"
 
-    await send_attributes_report(zha_gateway, thrm_cluster, {0x001C: 0xFF})
+    await send_attributes_report(
+        zha_gateway, thrm_cluster, {Thermostat.AttributeDefs.system_mode: 0xFF}
+    )
     assert entity.state.hvac_mode is None
 
 
@@ -720,6 +809,67 @@ async def test_hvac_modes(  # pylint: disable=unused-argument
         dev_climate, platform=Platform.CLIMATE, entity_type=ThermostatEntity
     )
     assert set(entity.hvac_modes) == modes
+
+
+@pytest.mark.parametrize(
+    ("endpoints", "manuf", "model", "quirk", "class_name"),
+    [
+        (
+            CLIMATE_MOES,
+            MANUF_MOES,
+            "FakeModel",
+            zhaquirks.tuya.ts0601_trv.MoesHY368_Type1,
+            "MoesThermostat",
+        ),
+        (
+            CLIMATE_BECA,
+            MANUF_BECA,
+            "FakeModel",
+            zhaquirks.tuya.ts0601_trv.MoesHY368_Type1new,
+            "BecaThermostat",
+        ),
+        (CLIMATE, "Stelpro", "SORB", None, "StelproFanHeater"),
+    ],
+)
+async def test_turn_off_not_supported_without_off_mode(
+    zha_gateway: Gateway,
+    endpoints: dict[int, dict[str, Any]],
+    manuf: str,
+    model: str,
+    quirk: type[CustomDevice] | None,
+    class_name: str,
+) -> None:
+    """Test a thermostat that can't be turned off doesn't support turning off."""
+    zigpy_device = create_mock_zigpy_device(
+        zha_gateway, endpoints, manufacturer=manuf, model=model, quirk=quirk
+    )
+    zigpy_device.endpoints[1].thermostat.PLUGGED_ATTR_READS = ZCL_ATTR_PLUG
+    device = await join_zigpy_device(zha_gateway, zigpy_device)
+    entity: ThermostatEntity = get_entity(
+        device, platform=Platform.CLIMATE, entity_type=ThermostatEntity
+    )
+
+    assert type(entity).__name__ == class_name
+    assert entity.hvac_modes == [HVACMode.HEAT]
+    assert ClimateEntityFeature.TURN_OFF not in entity.supported_features
+    assert ClimateEntityFeature.TURN_OFF not in entity.state.supported_features
+    assert ClimateEntityFeature.TURN_ON in entity.supported_features
+
+
+async def test_turn_off_supported_with_off_mode(zha_gateway: Gateway) -> None:
+    """Test a thermostat with an off mode supports turning on and off."""
+    dev_climate = await device_climate_mock(
+        zha_gateway,
+        CLIMATE,
+        {"ctrl_sequence_of_oper": Thermostat.ControlSequenceOfOperation.Heating_Only},
+    )
+    entity: ThermostatEntity = get_entity(
+        dev_climate, platform=Platform.CLIMATE, entity_type=ThermostatEntity
+    )
+
+    assert HVACMode.OFF in entity.hvac_modes
+    assert ClimateEntityFeature.TURN_OFF in entity.supported_features
+    assert ClimateEntityFeature.TURN_ON in entity.supported_features
 
 
 @pytest.mark.parametrize(
@@ -1068,6 +1218,81 @@ async def test_set_temperature_heat_cool(
     assert thrm_cluster.write_attributes.call_args_list[1][0][0] == {
         "unoccupied_cooling_setpoint": 3000
     }
+
+
+@pytest.mark.parametrize("is_away", [False, True])
+async def test_set_temperature_heat_cool_keeps_deadband(
+    zha_gateway: Gateway,
+    is_away: bool,
+) -> None:
+    """Moving the range up must not violate the deadband between the setpoints.
+
+    A thermostat answers INVALID_VALUE to a setpoint write that would bring the
+    heating and cooling setpoints closer than MinSetpointDeadBand (ZCL R8 6.3.2.2.2.2).
+    """
+    device_climate = await device_climate_mock(
+        zha_gateway,
+        CLIMATE_SINOPE,
+        {
+            "occupied_cooling_setpoint": 2500,
+            "occupied_heating_setpoint": 2000,
+            "system_mode": Thermostat.SystemMode.Auto,
+            "unoccupied_heating_setpoint": 2000,
+            "unoccupied_cooling_setpoint": 2500,
+        },
+        manuf=MANUF_SINOPE,
+        quirk=zhaquirks.sinope.thermostat.SinopeTechnologiesThermostat,
+    )
+    thrm_cluster = device_climate.device.endpoints[1].thermostat
+    entity: ThermostatEntity = get_entity(
+        device_climate, platform=Platform.CLIMATE, entity_type=ThermostatEntity
+    )
+    if is_away:
+        await entity.async_set_preset_mode("away")
+        await zha_gateway.async_block_till_done()
+    prefix = "unoccupied" if is_away else "occupied"
+    heat_attr = f"{prefix}_heating_setpoint"
+    cool_attr = f"{prefix}_cooling_setpoint"
+    deadband = 250  # MinSetpointDeadBand default, 2.5 °C
+
+    async def write_attributes(attributes, manufacturer=None):
+        records = []
+        for name, value in attributes.items():
+            new = {
+                heat_attr: thrm_cluster.get(heat_attr),
+                cool_attr: thrm_cluster.get(cool_attr),
+                name: value,
+            }
+            attr_id = thrm_cluster.find_attribute(name).id
+            if new[cool_attr] - new[heat_attr] < deadband:
+                status = zcl_f.Status.INVALID_VALUE
+            else:
+                status = zcl_f.Status.SUCCESS
+                thrm_cluster.update_attribute(attr_id, value)
+            records.append(zcl_f.WriteAttributesStatusRecord(status, attr_id))
+        return [records]
+
+    thrm_cluster.write_attributes.reset_mock()
+    thrm_cluster.write_attributes.side_effect = write_attributes
+
+    # 20-25 °C -> 26-29 °C: the new heating setpoint is above the current cooling one
+    await entity.async_set_temperature(target_temp_low=26, target_temp_high=29)
+    await zha_gateway.async_block_till_done()
+    assert entity.state.target_temperature_low == 26.0
+    assert entity.state.target_temperature_high == 29.0
+
+    # and back down: 26-29 °C -> 18-22 °C
+    await entity.async_set_temperature(target_temp_low=18, target_temp_high=22)
+    await zha_gateway.async_block_till_done()
+    assert entity.state.target_temperature_low == 18.0
+    assert entity.state.target_temperature_high == 22.0
+
+    assert [c.args[0] for c in thrm_cluster.write_attributes.call_args_list] == [
+        {cool_attr: 2900},
+        {heat_attr: 2600},
+        {heat_attr: 1800},
+        {cool_attr: 2200},
+    ]
 
 
 async def test_set_temperature_heat(

@@ -3,6 +3,7 @@
 import asyncio
 from unittest.mock import patch
 
+import pytest
 from zigpy.const import SIG_EP_PROFILE
 from zigpy.profiles import zha
 from zigpy.zcl.clusters import general, security
@@ -20,6 +21,7 @@ from tests.common import (
 from zha.application import Platform
 from zha.application.gateway import Gateway
 from zha.application.platforms.siren import SirenEntityFeature
+from zha.exceptions import ZHAException
 from zha.quirks import SIREN_BASIC
 from zha.zigbee.device import Device
 
@@ -262,3 +264,91 @@ async def test_siren_squawk(zha_gateway: Gateway) -> None:
             strobe=security.SquawkStrobe.Strobe,
             level=security.SquawkLevel.Very_high_level_sound,
         )
+
+
+@pytest.mark.parametrize("basic", [False, True])
+async def test_siren_failed_turn_on_keeps_off_timer(
+    zha_gateway: Gateway, basic: bool
+) -> None:
+    """Test a failed turn on doesn't leave the siren on forever."""
+    zha_device, _ = await siren_mock(zha_gateway, basic=basic)
+    entity = get_entity(zha_device, platform=Platform.SIREN)
+
+    with patch(
+        "zigpy.zcl.Cluster.request",
+        return_value=mock_coro([0x00, zcl_f.Status.SUCCESS]),
+    ):
+        await entity.async_turn_on(duration=60)
+    assert entity.state.is_on is True
+
+    # a second turn on that fails must not drop the first one's off timer
+    with (
+        patch("zigpy.zcl.Cluster.request", side_effect=asyncio.TimeoutError),
+        pytest.raises(asyncio.TimeoutError),
+    ):
+        await entity.async_turn_on(duration=60)
+    assert entity.state.is_on is True
+
+    await asyncio.sleep(61)
+    assert entity.state.is_on is False
+
+
+@pytest.mark.parametrize("basic", [False, True])
+async def test_siren_overlapping_turn_on(zha_gateway: Gateway, basic: bool) -> None:
+    """Test overlapping turn on calls keep the last call's off timer."""
+    zha_device, _ = await siren_mock(zha_gateway, basic=basic)
+    entity = get_entity(zha_device, platform=Platform.SIREN)
+
+    async def slow_request(*args, **kwargs):
+        await asyncio.sleep(0.1)
+        return [0x00, zcl_f.Status.SUCCESS]
+
+    with patch("zigpy.zcl.Cluster.request", side_effect=slow_request):
+        await asyncio.gather(
+            entity.async_turn_on(duration=5),
+            entity.async_turn_on(duration=60),
+        )
+    assert entity.state.is_on is True
+
+    # the device was last told to sound for 60 seconds
+    await asyncio.sleep(10)
+    assert entity.state.is_on is True
+
+    await asyncio.sleep(51)
+    assert entity.state.is_on is False
+
+
+@pytest.mark.parametrize("basic", [False, True])
+async def test_siren_rejected_command(zha_gateway: Gateway, basic: bool) -> None:
+    """A command the siren rejects raises and leaves the state alone."""
+    zha_device, _ = await siren_mock(zha_gateway, basic=basic)
+    entity = get_entity(zha_device, platform=Platform.SIREN)
+
+    rejected = patch(
+        "zigpy.zcl.Cluster.request",
+        return_value=zcl_f.DefaultResponse(
+            command_id=security.IasWd.ServerCommandDefs.start_warning.id,
+            status=zcl_f.Status.INVALID_VALUE,
+        ),
+    )
+
+    with rejected, pytest.raises(ZHAException, match="INVALID_VALUE"):
+        await entity.async_turn_on()
+    assert entity.state.is_on is False
+
+    with patch(
+        "zigpy.zcl.Cluster.request",
+        return_value=zcl_f.DefaultResponse(
+            command_id=security.IasWd.ServerCommandDefs.start_warning.id,
+            status=zcl_f.Status.SUCCESS,
+        ),
+    ):
+        await entity.async_turn_on()
+    assert entity.state.is_on is True
+
+    with rejected, pytest.raises(ZHAException, match="INVALID_VALUE"):
+        await entity.async_turn_off()
+    assert entity.state.is_on is True
+
+    with rejected, pytest.raises(ZHAException, match="INVALID_VALUE"):
+        await entity.async_squawk(mode=0, strobe=1, squawk_level=3)
