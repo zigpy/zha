@@ -47,7 +47,12 @@ from zha.application.platforms.climate import (
     Thermostat as ThermostatEntity,
     ZehnderThermostat,
 )
-from zha.application.platforms.climate.const import SEQ_FAN_MODES, FanState, HVACMode
+from zha.application.platforms.climate.const import (
+    SEQ_FAN_MODES,
+    ClimateEntityFeature,
+    FanState,
+    HVACMode,
+)
 from zha.application.platforms.number import NumberConfigurationEntity
 from zha.application.platforms.sensor import (
     Sensor,
@@ -804,6 +809,67 @@ async def test_hvac_modes(  # pylint: disable=unused-argument
         dev_climate, platform=Platform.CLIMATE, entity_type=ThermostatEntity
     )
     assert set(entity.hvac_modes) == modes
+
+
+@pytest.mark.parametrize(
+    ("endpoints", "manuf", "model", "quirk", "class_name"),
+    [
+        (
+            CLIMATE_MOES,
+            MANUF_MOES,
+            "FakeModel",
+            zhaquirks.tuya.ts0601_trv.MoesHY368_Type1,
+            "MoesThermostat",
+        ),
+        (
+            CLIMATE_BECA,
+            MANUF_BECA,
+            "FakeModel",
+            zhaquirks.tuya.ts0601_trv.MoesHY368_Type1new,
+            "BecaThermostat",
+        ),
+        (CLIMATE, "Stelpro", "SORB", None, "StelproFanHeater"),
+    ],
+)
+async def test_turn_off_not_supported_without_off_mode(
+    zha_gateway: Gateway,
+    endpoints: dict[int, dict[str, Any]],
+    manuf: str,
+    model: str,
+    quirk: type[CustomDevice] | None,
+    class_name: str,
+) -> None:
+    """Test a thermostat that can't be turned off doesn't support turning off."""
+    zigpy_device = create_mock_zigpy_device(
+        zha_gateway, endpoints, manufacturer=manuf, model=model, quirk=quirk
+    )
+    zigpy_device.endpoints[1].thermostat.PLUGGED_ATTR_READS = ZCL_ATTR_PLUG
+    device = await join_zigpy_device(zha_gateway, zigpy_device)
+    entity: ThermostatEntity = get_entity(
+        device, platform=Platform.CLIMATE, entity_type=ThermostatEntity
+    )
+
+    assert type(entity).__name__ == class_name
+    assert entity.hvac_modes == [HVACMode.HEAT]
+    assert ClimateEntityFeature.TURN_OFF not in entity.supported_features
+    assert ClimateEntityFeature.TURN_OFF not in entity.state.supported_features
+    assert ClimateEntityFeature.TURN_ON in entity.supported_features
+
+
+async def test_turn_off_supported_with_off_mode(zha_gateway: Gateway) -> None:
+    """Test a thermostat with an off mode supports turning on and off."""
+    dev_climate = await device_climate_mock(
+        zha_gateway,
+        CLIMATE,
+        {"ctrl_sequence_of_oper": Thermostat.ControlSequenceOfOperation.Heating_Only},
+    )
+    entity: ThermostatEntity = get_entity(
+        dev_climate, platform=Platform.CLIMATE, entity_type=ThermostatEntity
+    )
+
+    assert HVACMode.OFF in entity.hvac_modes
+    assert ClimateEntityFeature.TURN_OFF in entity.supported_features
+    assert ClimateEntityFeature.TURN_ON in entity.supported_features
 
 
 @pytest.mark.parametrize(

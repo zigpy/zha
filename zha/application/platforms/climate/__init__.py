@@ -535,13 +535,17 @@ class Thermostat(BaseThermostat, ZclPlatformEntity):
     def recompute_capabilities(self) -> None:
         """Recompute capabilities and feature flags."""
         super().recompute_capabilities()
+        hvac_modes = self.hvac_modes
         self._supported_features = (
-            ClimateEntityFeature.TARGET_TEMPERATURE
-            | ClimateEntityFeature.TURN_OFF
-            | ClimateEntityFeature.TURN_ON
+            ClimateEntityFeature.TARGET_TEMPERATURE | ClimateEntityFeature.TURN_ON
         )
 
-        if HVACMode.HEAT_COOL in self.hvac_modes:
+        # Turning a thermostat off sets its off mode: a thermostat that can't be
+        # turned off would fail the call
+        if HVACMode.OFF in hvac_modes:
+            self._supported_features |= ClimateEntityFeature.TURN_OFF
+
+        if HVACMode.HEAT_COOL in hvac_modes:
             self._supported_features |= ClimateEntityFeature.TARGET_TEMPERATURE_RANGE
 
         if self._fan_cluster is not None:
