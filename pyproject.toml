@@ -16,13 +16,13 @@ requires-python = ">=3.12"
 dependencies = [
     "attrs",
     "frozendict",
-    "bellows==1.3.0",
-    "zigpy-znp==1.1.2",
-    "zigpy-deconz==1.1.2",
-    "zigpy-xbee==0.22.0",
-    "zigpy-zigate==0.14.0",
+    "bellows==1.3.1",
+    "zigpy-znp==1.2.0",
+    "zigpy-deconz==1.2.0",
+    "zigpy-xbee==0.23.0",
+    "zigpy-zigate==0.15.0",
     "zigpy-ziggurat==1.3.0",
-    "zigpy==2.5.0",
+    "zigpy==2.5.3",
 ]
 
 [tool.setuptools.packages.find]
@@ -31,19 +31,18 @@ exclude = ["tests", "tests.*", "tools", "tools.*"]
 [project.optional-dependencies]
 testing = [
     "pytest",
-    "coloredlogs",
+    "colorlog",
     "python-slugify",
 ]
 
 [dependency-groups]
 testing = [
     "codespell==2.4.3",
-    "coloredlogs",
     "colorlog",
     "coverage",
     "freezegun",
     "looptime>=0.7",
-    "mypy==2.4.1",
+    "mypy==2.5.0",
     "pre-commit==4.7.0",
     "pytest",
     "pytest-asyncio>=1.4.0",
@@ -51,7 +50,7 @@ testing = [
     "pytest-sugar",
     "pytest-timeout",
     "python-slugify",
-    "ruff==0.17.6",
+    "ruff==0.17.8",
     "uv>=0.11.16",
     "zha-quirks>=2.5.0",
 ]
@@ -63,15 +62,6 @@ ci = [
 
 [tool.uv]
 default-groups = ["testing"]
-# zha-quirks 2.5.0 isn't released yet: build against its dev commit until it is
-override-dependencies = [
-    "zha-quirks @ git+https://github.com/zigpy/zha-device-handlers@59d7b4527ab577ce1d3868f66c33141e651b313d",
-]
-# That commit requires zha>=2.5.0, but a checkout with tags is 2.4.3.postN until
-# 2.5.0 is tagged: give it the same requirements without the zha version
-dependency-metadata = [
-    { name = "zha-quirks", version = "2.4.1.post45+git.59d7b452", requires-dist = ["zigpy>=2.4.0", "zha"] },
-]
 
 [tool.setuptools-git-versioning]
 enabled = true

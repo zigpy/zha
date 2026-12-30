@@ -2103,6 +2103,113 @@ async def test_turn_on_during_off_transition(zha_gateway: Gateway) -> None:
 
 
 @patch(
+    "zigpy.zcl.clusters.general.LevelControl.request",
+    new=AsyncMock(return_value=[sentinel.data, zcl_f.Status.SUCCESS]),
+)
+@patch(
+    "zigpy.zcl.clusters.general.OnOff.request",
+    new=AsyncMock(return_value=[sentinel.data, zcl_f.Status.SUCCESS]),
+)
+async def test_zero_level_report_during_transition_turns_light_off(
+    zha_gateway: Gateway,
+) -> None:
+    """Test a current_level=0 report buffered during a transition ends the light off.
+
+    A device that reports level 0 within the transition window is actually off,
+    so the optimistic on-state is overridden when the window ends.
+    """
+    device_light_1 = await device_light_1_mock(zha_gateway)
+    dev1_cluster_level = device_light_1.device.endpoints[1].level
+    entity = get_entity(device_light_1, platform=Platform.LIGHT)
+
+    await entity.async_turn_on(brightness=200)
+    await zha_gateway.async_block_till_done()
+    assert bool(entity.state.on) is True
+    assert entity.is_transitioning
+
+    await send_attributes_report(
+        zha_gateway,
+        dev1_cluster_level,
+        {general.LevelControl.AttributeDefs.current_level.id: 0},
+    )
+    await zha_gateway.async_block_till_done()
+
+    # Still optimistically on while the window is open.
+    assert bool(entity.state.on) is True
+
+    await asyncio.sleep(1.6)
+    await zha_gateway.async_block_till_done()
+    assert not entity.is_transitioning
+    assert bool(entity.state.on) is False
+
+
+@patch(
+    "zigpy.zcl.clusters.general.LevelControl.request",
+    new=AsyncMock(return_value=[sentinel.data, zcl_f.Status.SUCCESS]),
+)
+@patch(
+    "zigpy.zcl.clusters.general.OnOff.request",
+    new=AsyncMock(return_value=[sentinel.data, zcl_f.Status.SUCCESS]),
+)
+@pytest.mark.parametrize(
+    ("on_off_reports", "expected_on"),
+    [
+        ([1], True),
+        ([1, 0], False),
+    ],
+)
+async def test_on_off_report_during_off_transition_is_applied(
+    zha_gateway: Gateway, on_off_reports: list[int], expected_on: bool
+) -> None:
+    """Test an on_off report received during an off transition is applied when it ends.
+
+    Something other than this entity (a bound remote, or a cluster command sent
+    through the ZHA service) can turn the light on within the transition window
+    of a turn_off. The device's on_off=True report must be buffered like an off
+    report, not discarded, or the entity stays off while the light is on. The
+    last report in the window wins.
+    """
+    device_light_1 = await device_light_1_mock(zha_gateway)
+    dev1_cluster_on_off = device_light_1.device.endpoints[1].on_off
+    dev1_cluster_level = device_light_1.device.endpoints[1].level
+    entity = get_entity(device_light_1, platform=Platform.LIGHT)
+
+    await entity.async_turn_on(brightness=200)
+    await zha_gateway.async_block_till_done()
+    await asyncio.sleep(1.6)  # let the turn_on transition window end
+    await zha_gateway.async_block_till_done()
+    assert not entity.is_transitioning
+
+    # Turn it off; the transition window opens (default 1 + 0.5s = 1.5s).
+    await entity.async_turn_off()
+    await zha_gateway.async_block_till_done()
+    assert bool(entity.state.on) is False
+    assert entity.is_transitioning
+
+    # Within the window, the light is turned on from outside this entity.
+    for value in on_off_reports:
+        await send_attributes_report(
+            zha_gateway,
+            dev1_cluster_on_off,
+            {general.OnOff.AttributeDefs.on_off.id: value},
+        )
+    await send_attributes_report(
+        zha_gateway,
+        dev1_cluster_level,
+        {general.LevelControl.AttributeDefs.current_level.id: 128},
+    )
+    await zha_gateway.async_block_till_done()
+    assert bool(entity.state.on) is False
+
+    # Once the transition timer fires, the buffered reports are applied.
+    await asyncio.sleep(1.6)
+    await zha_gateway.async_block_till_done()
+    assert not entity.is_transitioning
+    assert bool(entity.state.on) is expected_on
+    assert entity.state.brightness == 128
+
+
+@patch(
     "zigpy.zcl.clusters.general.OnOff.request",
     new=AsyncMock(return_value=[sentinel.data, zcl_f.Status.SUCCESS]),
 )
@@ -2673,3 +2780,173 @@ async def test_group_member_added_during_transition_counts_after_it(
     assert bool(get_entity(device_light_2, platform=Platform.LIGHT).state.on) is False
     assert bool(device_3_light_entity.state.on) is True
     assert bool(entity.state.on) is True
+
+
+async def test_group_member_change_recomputes_member_capabilities(
+    zha_gateway: Gateway,
+) -> None:
+    """Test that a light group re-derives its command options from new members.
+
+    Whether the group sends color commands before turning on (all members support
+    `Execute_if_off`) and its minimum transition time (a Sengled member) depend on
+    the members. The group entity is kept when members are added or removed, so it
+    has to recompute them.
+    """
+
+    coordinator = await coordinator_mock(zha_gateway)
+    device_light_1 = await device_light_1_mock(zha_gateway)
+    device_light_2 = await device_light_2_mock(zha_gateway)
+    device_light_3 = await device_light_3_mock(zha_gateway)
+
+    zha_gateway.coordinator_zha_device = coordinator
+    coordinator._zha_gateway = zha_gateway
+    device_light_1._zha_gateway = zha_gateway
+    device_light_2._zha_gateway = zha_gateway
+    device_light_3._zha_gateway = zha_gateway
+
+    # lights 1 and 3 execute color commands while off, the Sengled light 2 doesn't
+    for device in (device_light_1, device_light_3):
+        color_cluster = device.device.endpoints[1].light_color
+        color_cluster.PLUGGED_ATTR_READS = {
+            "options": lighting.Color.Options.Execute_if_off
+        }
+        update_attribute_cache(color_cluster)
+
+    members = [
+        GroupMemberReference(ieee=device_light_1.ieee, endpoint_id=1),
+        GroupMemberReference(ieee=device_light_3.ieee, endpoint_id=1),
+    ]
+    zha_group: Group = await zha_gateway.async_create_zigpy_group("Test Group", members)
+    await zha_gateway.async_block_till_done()
+
+    entity: GroupEntity = get_group_entity(zha_group, platform=Platform.LIGHT)
+    assert entity._GROUP_SUPPORTS_EXECUTE_IF_OFF is True
+    assert entity._DEFAULT_MIN_TRANSITION_TIME == 0
+
+    await zha_group.async_add_members(
+        [GroupMemberReference(ieee=device_light_2.ieee, endpoint_id=1)]
+    )
+    await zha_gateway.async_block_till_done()
+    assert len(zha_group.members) == 3
+    assert get_group_entity(zha_group, platform=Platform.LIGHT) is entity
+
+    # the group now has a member that ignores color commands while it is off
+    assert entity._GROUP_SUPPORTS_EXECUTE_IF_OFF is False
+    assert entity._DEFAULT_MIN_TRANSITION_TIME == 0.1
+
+    # so turning the group on with a color turns it on before setting the color
+    commands = AsyncMock()
+    commands.on_off.return_value = [sentinel.data, zcl_f.Status.SUCCESS]
+    commands.level.return_value = [sentinel.data, zcl_f.Status.SUCCESS]
+    commands.color.return_value = [sentinel.data, zcl_f.Status.SUCCESS]
+    with (
+        patch("zigpy.zcl.clusters.general.OnOff.request", new=commands.on_off),
+        patch("zigpy.zcl.clusters.general.LevelControl.request", new=commands.level),
+        patch("zigpy.zcl.clusters.lighting.Color.request", new=commands.color),
+    ):
+        await entity.async_turn_on(color_temp=300)
+        await zha_gateway.async_block_till_done()
+
+    assert [name for name, _, _ in commands.mock_calls] == ["on_off", "color"]
+    # with the minimum transition time of the Sengled member
+    assert commands.color.mock_calls[0].kwargs["transition_time"] == 1
+
+    # removing the Sengled member restores both
+    await zha_group.async_remove_members(
+        [GroupMemberReference(ieee=device_light_2.ieee, endpoint_id=1)]
+    )
+    await zha_gateway.async_block_till_done()
+    assert get_group_entity(zha_group, platform=Platform.LIGHT) is entity
+    assert entity._GROUP_SUPPORTS_EXECUTE_IF_OFF is True
+    assert entity._DEFAULT_MIN_TRANSITION_TIME == 0
+
+
+@patch(
+    "zigpy.zcl.clusters.general.LevelControl.request",
+    new=AsyncMock(return_value=[sentinel.data, zcl_f.Status.SUCCESS]),
+)
+@patch(
+    "zigpy.zcl.clusters.general.OnOff.request",
+    new=AsyncMock(return_value=[sentinel.data, zcl_f.Status.SUCCESS]),
+)
+async def test_group_member_refresh_requested_during_refresh(
+    zha_gateway: Gateway,
+) -> None:
+    """Test that a group command during a member refresh refreshes the members again.
+
+    Without `group_members_assume_state`, the group polls its members after each
+    command. A command sent while that refresh is still polling must not be dropped,
+    or the members polled before the command keep their old state.
+    """
+
+    coordinator = await coordinator_mock(zha_gateway)
+    device_light_1 = await device_light_1_mock(zha_gateway)
+    device_light_2 = await device_light_2_mock(zha_gateway)
+
+    zha_gateway.config.config.light_options.group_members_assume_state = False
+
+    zha_gateway.coordinator_zha_device = coordinator
+    coordinator._zha_gateway = zha_gateway
+    device_light_1._zha_gateway = zha_gateway
+    device_light_2._zha_gateway = zha_gateway
+
+    members = [
+        GroupMemberReference(ieee=device_light_1.ieee, endpoint_id=1),
+        GroupMemberReference(ieee=device_light_2.ieee, endpoint_id=1),
+    ]
+    zha_group: Group = await zha_gateway.async_create_zigpy_group("Test Group", members)
+    await zha_gateway.async_block_till_done()
+
+    entity: GroupEntity = get_group_entity(zha_group, platform=Platform.LIGHT)
+    member_1 = get_entity(device_light_1, platform=Platform.LIGHT)
+    member_2 = get_entity(device_light_2, platform=Platform.LIGHT)
+    on_off_1 = device_light_1.device.endpoints[1].on_off
+    on_off_2 = device_light_2.device.endpoints[1].on_off
+
+    for cluster in (on_off_1, on_off_2):
+        cluster.PLUGGED_ATTR_READS = {"on_off": 0}
+        await send_attributes_report(
+            zha_gateway, cluster, {general.OnOff.AttributeDefs.on_off.id: 0}
+        )
+    await asyncio.sleep(4)
+    await zha_gateway.async_block_till_done()
+    assert bool(member_1.state.on) is False
+    assert bool(member_2.state.on) is False
+    assert bool(entity.state.on) is False
+
+    # the second member answers the refresh's poll only when released
+    release = asyncio.Event()
+    read_raw_2 = on_off_2.read_attributes_raw.side_effect
+
+    async def delayed_read(*args: Any, **kwargs: Any) -> Any:
+        await release.wait()
+        return await read_raw_2(*args, **kwargs)
+
+    on_off_2.read_attributes_raw.side_effect = delayed_read
+
+    # turn the group on: when its transition ends, the refresh polls the first
+    # member, then waits for the second
+    for cluster in (on_off_1, on_off_2):
+        cluster.PLUGGED_ATTR_READS = {"on_off": 1}
+    await entity.async_turn_on()
+    await asyncio.sleep(2)
+    assert not entity.is_transitioning
+    assert entity._debounced_member_refresh._execute_lock.locked()
+    assert bool(member_1.state.on) is True
+
+    # turn the group off while that refresh is still running
+    for cluster in (on_off_1, on_off_2):
+        cluster.PLUGGED_ATTR_READS = {"on_off": 0}
+    await entity.async_turn_off()
+    await asyncio.sleep(2)
+    assert not entity.is_transitioning
+    assert entity._debounced_member_refresh._execute_lock.locked()
+
+    release.set()
+    await asyncio.sleep(4)
+    await zha_gateway.async_block_till_done()
+
+    # the members are refreshed after the off command too
+    assert bool(member_2.state.on) is False
+    assert bool(member_1.state.on) is False
+    assert bool(entity.state.on) is False

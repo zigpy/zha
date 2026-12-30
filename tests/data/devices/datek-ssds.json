@@ -305,7 +305,7 @@
         "unit": "%",
         "battery_size": null,
         "battery_quantity": null,
-        "battery_voltage": 25.5
+        "battery_voltage": null
       },
       {
         "fallback_name": null,

@@ -116,22 +116,32 @@ CHILD_DEVICE_ALLOWLIST: Final[tuple[ChildDeviceMatch, ...]] = (
         manufacturers=frozenset({"LUMI", "Aqara"}),
         models=frozenset(
             {
+                "lumi.ctrl_ln2.aq1",
                 "lumi.relay.c2acn01",
                 "lumi.switch.acn047",
                 "lumi.switch.agl006",
                 "lumi.switch.aeu001",
                 "lumi.switch.agl010",
+                "lumi.switch.b2nacn02",
                 "lumi.switch.b2naus01",
                 "lumi.switch.l2aeu1",
+                "lumi.switch.n2aeu1",
                 "lumi.switch.n3acn3",
             }
         ),
+    ),
+    ChildDeviceMatch(
+        manufacturers=frozenset({"3A Smart Home DE"}),
+        models=frozenset({"LXN59-2S7LX1.0"}),
     ),
     ChildDeviceMatch(
         manufacturers=frozenset({"AEOTEC"}), models=frozenset({"ZGA003", "ZGA004"})
     ),
     ChildDeviceMatch(
         manufacturers=frozenset({"Aurora"}), models=frozenset({"DoubleSocket50AU"})
+    ),
+    ChildDeviceMatch(
+        manufacturers=frozenset({"Candeo"}), models=frozenset({"C-ZB-SM205-2G"})
     ),
     ChildDeviceMatch(
         manufacturers=frozenset({"EcoDim BV"}),
@@ -148,6 +158,9 @@ CHILD_DEVICE_ALLOWLIST: Final[tuple[ChildDeviceMatch, ...]] = (
     ),
     ChildDeviceMatch(
         manufacturers=frozenset({"HOBEIAN"}), models=frozenset({"ZG-301Z-2CH"})
+    ),
+    ChildDeviceMatch(
+        manufacturers=frozenset({"NodOn"}), models=frozenset({"SIN-4-2-20"})
     ),
     ChildDeviceMatch(
         manufacturers=frozenset({"SDevices"}),

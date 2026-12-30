@@ -41,6 +41,7 @@ from zha.application import Platform
 from zha.application.gateway import Gateway
 from zha.application.platforms import PlatformEntity
 from zha.application.platforms.button import Button, WriteAttributeButton
+from zha.exceptions import ZHAException
 from zha.quirks import DeviceRegistry
 from zha.zigbee.device import Device
 
@@ -264,6 +265,17 @@ async def test_quirks_command_button(
         assert cluster.request.call_args[0][0] is False
         assert cluster.request.call_args[0][1] == 0
         assert cluster.request.call_args[0][3] == 5  # duration in seconds
+
+    with (
+        patch(
+            "zigpy.zcl.Cluster.request",
+            return_value=zcl_f.DefaultResponse(
+                command_id=0, status=zcl_f.Status.UNSUP_CLUSTER_COMMAND
+            ),
+        ),
+        pytest.raises(ZHAException, match="UNSUP_CLUSTER_COMMAND"),
+    ):
+        await entity.async_press()
 
 
 async def test_quirks_write_attr_button(

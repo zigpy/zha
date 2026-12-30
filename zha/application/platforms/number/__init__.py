@@ -8,22 +8,18 @@ import logging
 import math
 from typing import TYPE_CHECKING, Any
 
-from zigpy.zcl import (
-    AttributeReadEvent,
-    AttributeReportedEvent,
-    AttributeUpdatedEvent,
-    AttributeWrittenEvent,
-    ReportingConfig,
-)
+from zigpy.zcl import ReportingConfig
 from zigpy.zcl.clusters.general import AnalogOutput, Basic, LevelControl
 from zigpy.zcl.clusters.hvac import Thermostat
 from zigpy.zcl.clusters.lighting import Ballast, Color
 from zigpy.zcl.clusters.measurement import OccupancySensing
+from zigpy.zcl.foundation import ZCLAttributeDef
 
 from zha.application import Platform
 from zha.application.helpers import safe_read, write_attributes_safe
 from zha.application.platforms import (
     AttrConfig,
+    AttributeEvent,
     BaseEntityState,
     ClusterConfig,
     ClusterMatch,
@@ -46,6 +42,13 @@ if TYPE_CHECKING:
     from zha.zigbee.endpoint import Endpoint
 
 _LOGGER = logging.getLogger(__name__)
+
+# Range of the heat setpoint limits of thermostats without absolute limits, in 0.01 °C.
+# Multiples of the 0.5 °C step, so that stepping up from the minimum gives round values.
+DEFAULT_ABS_MIN_HEAT_SETPOINT = -27300
+DEFAULT_ABS_MAX_HEAT_SETPOINT = 32750
+
+INT16_NON_VALUE = -0x8000
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -223,17 +226,7 @@ class AnalogOutputNumber(BaseNumber, ZclPlatformEntity):
     def on_add(self) -> None:
         """Run when entity is added."""
         super().on_add()
-        for event_type in (
-            AttributeReadEvent,
-            AttributeReportedEvent,
-            AttributeUpdatedEvent,
-            AttributeWrittenEvent,
-        ):
-            self._on_remove_callbacks.append(
-                self._cluster.on_event(
-                    event_type.event_type, self.handle_attribute_updated
-                )
-            )
+        self._listen_to_attribute_events(self._cluster, self.handle_attribute_updated)
 
     @property
     def native_value(self) -> float | None:
@@ -262,13 +255,7 @@ class AnalogOutputNumber(BaseNumber, ZclPlatformEntity):
         )
         self.maybe_emit_state_changed_event()
 
-    def handle_attribute_updated(
-        self,
-        event: AttributeReadEvent
-        | AttributeReportedEvent
-        | AttributeUpdatedEvent
-        | AttributeWrittenEvent,
-    ) -> None:
+    def handle_attribute_updated(self, event: AttributeEvent) -> None:
         """Handle value update from cluster."""
         if event.attribute_id in self._capability_attribute_ids:
             self.recompute_capabilities()
@@ -346,17 +333,7 @@ class NumberConfigurationEntity(BaseNumber, ZclPlatformEntity):
     def on_add(self) -> None:
         """Initialize entity."""
         super().on_add()
-        for event_type in (
-            AttributeReadEvent,
-            AttributeReportedEvent,
-            AttributeUpdatedEvent,
-            AttributeWrittenEvent,
-        ):
-            self._on_remove_callbacks.append(
-                self._cluster.on_event(
-                    event_type.event_type, self.handle_attribute_updated
-                )
-            )
+        self._listen_to_attribute_events(self._cluster, self.handle_attribute_updated)
 
     @property
     def native_value(self) -> float | None:
@@ -385,13 +362,7 @@ class NumberConfigurationEntity(BaseNumber, ZclPlatformEntity):
         _LOGGER.debug("read value=%s", result.get(self._attribute_name))
         self.maybe_emit_state_changed_event()
 
-    def handle_attribute_updated(
-        self,
-        event: AttributeReadEvent
-        | AttributeReportedEvent
-        | AttributeUpdatedEvent
-        | AttributeWrittenEvent,
-    ) -> None:
+    def handle_attribute_updated(self, event: AttributeEvent) -> None:
         """Handle value update from cluster."""
         if event.attribute_name in self._capability_attribute_names:
             self.recompute_capabilities()
@@ -406,7 +377,7 @@ class AqaraMotionDetectionInterval(NumberConfigurationEntity):
 
     _unique_id_suffix = "detection_interval"
     _attr_native_min_value: float = 2
-    _attr_native_max_value: float = 65535
+    _attr_native_max_value: float = 0xFE  # uint8, 0xFF is its non-value
     _attribute_name = "detection_interval"
     _attr_translation_key: str = "detection_interval"
     _cluster_id = AQARA_OPPLE_CLUSTER
@@ -607,6 +578,24 @@ class StartUpColorTemperatureConfigurationEntity(NumberConfigurationEntity):
             },
         ),
     }
+
+    def _is_supported(self) -> bool:
+        """Return if the entity is supported for the device, internal."""
+        capabilities = self._cluster.get(Color.AttributeDefs.color_capabilities.name)
+
+        # Some devices report a start-up color temperature although their capabilities
+        # say that they have no color temperature. A device that doesn't report its
+        # capabilities keeps the entity.
+        if capabilities is not None and not (
+            capabilities & Color.ColorCapabilities.Color_temperature
+        ):
+            _LOGGER.debug(
+                "Color temperature is not supported - skipping %s entity creation",
+                self.__class__.__name__,
+            )
+            return False
+
+        return super()._is_supported()
 
     def recompute_capabilities(self) -> None:
         """Recompute capabilities."""
@@ -1002,18 +991,20 @@ class ZCLHeatSetpointLimitEntity(ZCLTemperatureEntity):
     def recompute_capabilities(self) -> None:
         """Recompute capabilities."""
         super().recompute_capabilities()
-        self._attr_native_min_value = (
-            self._cluster.get(
-                Thermostat.AttributeDefs.abs_min_heat_setpoint_limit.name, -27315
-            )
-            * self._multiplier
-        )
-        self._attr_native_max_value = (
-            self._cluster.get(
-                Thermostat.AttributeDefs.abs_max_heat_setpoint_limit.name, 0x7FFF
-            )
-            * self._multiplier
-        )
+        abs_min = self._limit(Thermostat.AttributeDefs.abs_min_heat_setpoint_limit)
+        abs_max = self._limit(Thermostat.AttributeDefs.abs_max_heat_setpoint_limit)
+        if abs_min is None:
+            abs_min = DEFAULT_ABS_MIN_HEAT_SETPOINT
+        if abs_max is None:
+            abs_max = DEFAULT_ABS_MAX_HEAT_SETPOINT
+
+        self._attr_native_min_value = abs_min * self._multiplier
+        self._attr_native_max_value = abs_max * self._multiplier
+
+    def _limit(self, attribute: ZCLAttributeDef) -> int | None:
+        """Return a cached limit, or `None` if it is missing or the non-value."""
+        value = self._cluster.get(attribute.name)
+        return None if value == INT16_NON_VALUE else value
 
 
 @register_entity(Thermostat.cluster_id)
@@ -1036,12 +1027,15 @@ class MaxHeatSetpointLimit(ZCLHeatSetpointLimitEntity):
     def recompute_capabilities(self) -> None:
         """Recompute capabilities."""
         super().recompute_capabilities()
-        self._attr_native_min_value = (
-            self._cluster.get(
-                Thermostat.AttributeDefs.min_heat_setpoint_limit.name, -27315
+        limit = self._limit(Thermostat.AttributeDefs.min_heat_setpoint_limit)
+        if limit is not None:
+            self._attr_native_min_value = limit * self._multiplier
+
+        # Some devices send an absolute limit that leaves no value to choose
+        if self._attr_native_max_value < self._attr_native_min_value:
+            self._attr_native_max_value = (
+                DEFAULT_ABS_MAX_HEAT_SETPOINT * self._multiplier
             )
-            * self._multiplier
-        )
 
 
 @register_entity(Thermostat.cluster_id)
@@ -1064,12 +1058,15 @@ class MinHeatSetpointLimit(ZCLHeatSetpointLimitEntity):
     def recompute_capabilities(self) -> None:
         """Recompute capabilities."""
         super().recompute_capabilities()
-        self._attr_native_max_value = (
-            self._cluster.get(
-                Thermostat.AttributeDefs.max_heat_setpoint_limit.name, 0x7FFF
+        limit = self._limit(Thermostat.AttributeDefs.max_heat_setpoint_limit)
+        if limit is not None:
+            self._attr_native_max_value = limit * self._multiplier
+
+        # Some devices send an absolute limit that leaves no value to choose
+        if self._attr_native_min_value > self._attr_native_max_value:
+            self._attr_native_min_value = (
+                DEFAULT_ABS_MIN_HEAT_SETPOINT * self._multiplier
             )
-            * self._multiplier
-        )
 
 
 @register_entity(Thermostat.cluster_id)
