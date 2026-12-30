@@ -38,6 +38,7 @@ class UnitOfPressure(StrEnum):
     INHG = "inHg"
     INH2O = "inH₂O"
     PSI = "psi"
+    ATM = "atm"
 
 
 class UnitOfSoundPressure(StrEnum):
@@ -206,6 +207,7 @@ class UnitOfEnergy(StrEnum):
     KILO_CALORIE = "kcal"
     MEGA_CALORIE = "Mcal"
     GIGA_CALORIE = "Gcal"
+    THERM = "thm"
 
 
 class UnitOfEnergyDistance(StrEnum):
@@ -348,6 +350,13 @@ class UnitOfInformation(StrEnum):
     EXBIBYTES = "EiB"
     ZEBIBYTES = "ZiB"
     YOBIBYTES = "YiB"
+
+
+class UnitOfRadiationConcentration(StrEnum):
+    """Radiation concentration units."""
+
+    BECQUEREL_PER_CUBIC_METER = "Bq/m³"
+    PICOCURIES_PER_LITER = "pCi/L"
 
 
 class UnitOfDataRate(StrEnum):
