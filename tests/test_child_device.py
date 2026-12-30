@@ -184,6 +184,29 @@ async def test_not_allowlisted_device(zha_gateway: Gateway) -> None:
     assert not any(entity.primary for entity in device.platform_entities.values())
 
 
+async def test_child_devices_turned_off(zha_gateway: Gateway) -> None:
+    """Test no device is split when child devices are turned off."""
+    zha_gateway.config.config.device_options.enable_child_devices = False
+
+    device = await _join_device(
+        zha_gateway, "tests/data/devices/tz3000-mw1pqqqt-ts0003-0x0000004a.json"
+    )
+    assert device.child_devices == {}
+    assert set(_child_device_ids(device).values()) == {None}
+    assert device.get_diagnostics_json()["child_devices"] == []
+
+    # Child devices defined by a quirk are left out too
+    child_devices = (
+        ChildDevice(id="heating", endpoint_ids=frozenset({5}), fallback_name="Heating"),
+    )
+    with patch.object(Device, "_quirk_child_devices", return_value=child_devices):
+        device = await _join_device(
+            zha_gateway, "tests/data/devices/computime-slr2b.json"
+        )
+    assert device.child_devices == {}
+    assert set(_child_device_ids(device).values()) == {None}
+
+
 async def test_single_output_not_split(zha_gateway: Gateway) -> None:
     """Test an allowlisted model with a single output is not split."""
     device = await _join_device(

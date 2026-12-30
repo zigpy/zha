@@ -1178,8 +1178,14 @@ class BaseDevice[ZigpyDeviceT: ZigpyBaseDevice](LogMixin, EventBase):
         child_devices: Sequence[ChildDevice]
         assignments: dict[PlatformEntity, ChildDevice]
 
-        if self.is_coordinator:
-            # The coordinator's entities describe the network, not parts of a device
+        if (
+            self.is_coordinator
+            or not self.gateway.config.config.device_options.enable_child_devices
+        ):
+            # The coordinator's entities describe the network, not parts of a device.
+            # With child devices turned off, every entity stays on the main device.
+            for entity in entities:
+                entity.child_device = None
             self._child_devices = {}
             return
 
