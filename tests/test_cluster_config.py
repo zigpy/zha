@@ -1,6 +1,6 @@
 """Tests for cluster configuration aggregation."""
 
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 import zigpy.profiles.zha
@@ -15,6 +15,7 @@ from tests.common import (
     create_mock_zigpy_device,
     join_zigpy_device,
 )
+from zha.application.const import ZHA_CLUSTER_BIND_EVENT
 from zha.application.gateway import Gateway
 from zha.application.platforms import AttrConfig, ClusterConfig, sensor
 from zha.zigbee.cluster_config import AggregatedAttrConfig
@@ -131,3 +132,44 @@ async def test_reporting_override_configures_relaxed_reporting(
     assert configured[em_attrs.rms_voltage] == RELAXED
     # Attributes without an override keep the built-in default
     assert configured[em_attrs.active_power] == DEFAULT
+
+
+@pytest.mark.parametrize("on_off_error", [None, TimeoutError()])
+async def test_remote_client_clusters_are_bound(
+    zha_gateway: Gateway, on_off_error: Exception | None
+) -> None:
+    """A remote's client clusters are bound, also when binding one of them fails."""
+    zigpy_device = create_mock_zigpy_device(
+        zha_gateway,
+        {
+            1: {
+                SIG_EP_INPUT: [
+                    general.Basic.cluster_id,
+                    general.PowerConfiguration.cluster_id,
+                ],
+                SIG_EP_OUTPUT: [
+                    general.OnOff.cluster_id,
+                    general.LevelControl.cluster_id,
+                ],
+                SIG_EP_TYPE: zigpy.profiles.zha.DeviceType.NON_COLOR_CONTROLLER,
+                SIG_EP_PROFILE: zigpy.profiles.zha.PROFILE_ID,
+            }
+        },
+    )
+    endpoint = zigpy_device.endpoints[1]
+    endpoint.out_clusters[general.OnOff.cluster_id].bind = AsyncMock(
+        return_value=[0], side_effect=on_off_error
+    )
+    zha_device = zha_gateway.get_or_create_device(zigpy_device)
+    events = []
+    zha_device.on_event(ZHA_CLUSTER_BIND_EVENT, events.append)
+
+    await join_zigpy_device(zha_gateway, zigpy_device)
+
+    assert endpoint.out_clusters[general.LevelControl.cluster_id].bind.await_count == 1
+    assert endpoint.in_clusters[general.PowerConfiguration.cluster_id].bind.await_count
+    assert {event.cluster_id: event.success for event in events} == {
+        general.PowerConfiguration.cluster_id: True,
+        general.OnOff.cluster_id: on_off_error is None,
+        general.LevelControl.cluster_id: True,
+    }
