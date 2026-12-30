@@ -2029,7 +2029,7 @@ requires-dist = [
     { name = "frozendict" },
     { name = "pytest", marker = "extra == 'testing'" },
     { name = "python-slugify", marker = "extra == 'testing'" },
-    { name = "zigpy", specifier = "==2.5.2" },
+    { name = "zigpy", specifier = "==2.5.3" },
     { name = "zigpy-deconz", specifier = "==1.1.2" },
     { name = "zigpy-xbee", specifier = "==0.22.0" },
     { name = "zigpy-zigate", specifier = "==0.14.0" },
@@ -2093,7 +2093,7 @@ wheels = [
 
 [[package]]
 name = "zigpy"
-version = "2.5.2"
+version = "2.5.3"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "aiohttp" },
@@ -2107,9 +2107,9 @@ dependencies = [
     { name = "typing-extensions" },
     { name = "voluptuous" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/61/5f/046d690cef5c7b32a54f03885b7ba07a73c931475fdaf50e676d1aef77ed/zigpy-2.5.2.tar.gz", hash = "sha256:74900f2e993a118587146ff1a8eb4c5e09ee19e0615ec57930924a138e6939c5", size = 434956, upload-time = "2026-12-01T22:52:25.943Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/7f/00/7e52ee357031924948cf93b95c505fea3e64f56990c54600c7485629b502/zigpy-2.5.3.tar.gz", hash = "sha256:58a137a7069bfa638e9c2bd9996c0b0af55aabb2324b0b43e39c5efd330b798a", size = 435079, upload-time = "2026-12-30T11:01:31.479Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/5e/7b/21974064810d998826019b0019eaf40c15e800129c7e23ff3d793d430332/zigpy-2.5.2-py3-none-any.whl", hash = "sha256:dbee965eec8faf2a722defe244d0181cfbb9951896cfa2f838ee2795e7f0fcb0", size = 313447, upload-time = "2026-12-01T22:52:24.804Z" },
+    { url = "https://files.pythonhosted.org/packages/11/8a/49a938a4f3ee6d8f3d7d2a0c34f53187cce161d0d0e67af96f1ed44ddeb4/zigpy-2.5.3-py3-none-any.whl", hash = "sha256:d919cbdd31ce49df8670a034e12a8f16f9e8fdfcc5a432d09f4fcb93387d8833", size = 313555, upload-time = "2026-12-30T11:01:30.318Z" },
 ]
 
 [[package]]
