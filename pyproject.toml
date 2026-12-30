@@ -16,13 +16,13 @@ requires-python = ">=3.12"
 dependencies = [
     "attrs",
     "frozendict",
-    "bellows==1.3.0",
-    "zigpy-znp==1.1.2",
-    "zigpy-deconz==1.1.2",
+    "bellows==1.3.1",
+    "zigpy-znp==1.2.0",
+    "zigpy-deconz==1.2.0",
     "zigpy-xbee==0.22.0",
     "zigpy-zigate==0.14.0",
     "zigpy-ziggurat==1.3.0",
-    "zigpy==2.5.2",
+    "zigpy==2.5.3",
 ]
 
 [tool.setuptools.packages.find]
@@ -31,14 +31,13 @@ exclude = ["tests", "tests.*", "tools", "tools.*"]
 [project.optional-dependencies]
 testing = [
     "pytest",
-    "coloredlogs",
+    "colorlog",
     "python-slugify",
 ]
 
 [dependency-groups]
 testing = [
     "codespell==2.4.3",
-    "coloredlogs",
     "colorlog",
     "coverage",
     "freezegun",
