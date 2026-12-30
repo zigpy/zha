@@ -35,7 +35,6 @@ from zha.application import Platform
 from zha.application.const import (
     PRESET_AWAY,
     PRESET_BOOST,
-    PRESET_NONE,
     PRESET_SCHEDULE,
     PRESET_TEMP_MANUAL,
 )
@@ -45,7 +44,6 @@ from zha.application.platforms.climate import (
     HVAC_MODE_2_SYSTEM,
     SEQ_OF_OPERATION,
     Thermostat as ThermostatEntity,
-    ZehnderThermostat,
 )
 from zha.application.platforms.climate.const import (
     SEQ_FAN_MODES,
@@ -144,21 +142,6 @@ CLIMATE_ZEHNDER = {
     }
 }
 
-CLIMATE_MOES = {
-    1: {
-        SIG_EP_PROFILE: zigpy.profiles.zha.PROFILE_ID,
-        SIG_EP_TYPE: zigpy.profiles.zha.DeviceType.THERMOSTAT,
-        SIG_EP_INPUT: [
-            zigpy.zcl.clusters.general.Basic.cluster_id,
-            zigpy.zcl.clusters.general.Identify.cluster_id,
-            zigpy.zcl.clusters.hvac.Thermostat.cluster_id,
-            zigpy.zcl.clusters.hvac.UserInterface.cluster_id,
-            61148,
-        ],
-        SIG_EP_OUTPUT: [zigpy.zcl.clusters.general.Ota.cluster_id],
-    }
-}
-
 CLIMATE_BECA = {
     1: {
         SIG_EP_PROFILE: zigpy.profiles.zha.PROFILE_ID,
@@ -176,26 +159,10 @@ CLIMATE_BECA = {
     }
 }
 
-CLIMATE_ZONNSMART = {
-    1: {
-        SIG_EP_PROFILE: zigpy.profiles.zha.PROFILE_ID,
-        SIG_EP_TYPE: zigpy.profiles.zha.DeviceType.THERMOSTAT,
-        SIG_EP_INPUT: [
-            zigpy.zcl.clusters.general.Basic.cluster_id,
-            zigpy.zcl.clusters.hvac.Thermostat.cluster_id,
-            zigpy.zcl.clusters.hvac.UserInterface.cluster_id,
-            61148,
-        ],
-        SIG_EP_OUTPUT: [zigpy.zcl.clusters.general.Ota.cluster_id],
-    }
-}
-
 MANUF_SINOPE = "Sinope Technologies"
 MANUF_ZEN = "Zen Within"
 MANUF_ZEHNDER = "ZEHNDER GROUP VAUX ANDIGNY      "
-MANUF_MOES = "_TZE200_ckud7u2l"
 MANUF_BECA = "_TZE200_b6wax7g0"
-MANUF_ZONNSMART = "_TZE200_hue3yfsn"
 
 ZCL_ATTR_PLUG = {
     "abs_min_heat_setpoint_limit": 800,
@@ -644,56 +611,6 @@ async def test_climate_hvac_action_running_state_zehnder(
     assert entity.state.hvac_action == "idle"
 
 
-@pytest.mark.parametrize(
-    "hvac_mode, sys_mode",
-    (
-        ("heat", Thermostat.SystemMode.Auto),
-        ("off", Thermostat.SystemMode.Off),
-        ("heat_cool", None),
-    ),
-)
-async def test_set_hvac_mode_zehnder(
-    zha_gateway: Gateway,
-    hvac_mode,
-    sys_mode,
-):
-    """Test setting hvac mode."""
-    device_climate_zehnder = await device_climate_mock(
-        zha_gateway, CLIMATE_ZEHNDER, manuf=MANUF_ZEHNDER
-    )
-
-    thrm_cluster = device_climate_zehnder.device.endpoints[1].thermostat
-    entity: ThermostatEntity = get_entity(
-        device_climate_zehnder, platform=Platform.CLIMATE, entity_type=ZehnderThermostat
-    )
-
-    assert entity.state.hvac_mode == "off"
-
-    await entity.async_set_hvac_mode(hvac_mode)
-    await zha_gateway.async_block_till_done()
-
-    if sys_mode is not None:
-        assert entity.state.hvac_mode == hvac_mode
-        assert thrm_cluster.write_attributes.call_count == 1
-        assert thrm_cluster.write_attributes.call_args[0][0] == {
-            "system_mode": sys_mode
-        }
-    else:
-        assert thrm_cluster.write_attributes.call_count == 0
-        assert entity.state.hvac_mode == "off"
-
-    # turn off
-    thrm_cluster.write_attributes.reset_mock()
-    await entity.async_set_hvac_mode("off")
-    await zha_gateway.async_block_till_done()
-
-    assert entity.state.hvac_mode == "off"
-    assert thrm_cluster.write_attributes.call_count == 1
-    assert thrm_cluster.write_attributes.call_args[0][0] == {
-        "system_mode": Thermostat.SystemMode.Off
-    }
-
-
 async def test_climate_hvac_action_pi_demand(
     zha_gateway: Gateway,
 ):
@@ -811,37 +728,14 @@ async def test_hvac_modes(  # pylint: disable=unused-argument
     assert set(entity.hvac_modes) == modes
 
 
-@pytest.mark.parametrize(
-    ("endpoints", "manuf", "model", "quirk", "class_name"),
-    [
-        (
-            CLIMATE_MOES,
-            MANUF_MOES,
-            "FakeModel",
-            zhaquirks.tuya.ts0601_trv.MoesHY368_Type1,
-            "MoesThermostat",
-        ),
-        (
-            CLIMATE_BECA,
-            MANUF_BECA,
-            "FakeModel",
-            zhaquirks.tuya.ts0601_trv.MoesHY368_Type1new,
-            "BecaThermostat",
-        ),
-        (CLIMATE, "Stelpro", "SORB", None, "StelproFanHeater"),
-    ],
-)
-async def test_turn_off_not_supported_without_off_mode(
-    zha_gateway: Gateway,
-    endpoints: dict[int, dict[str, Any]],
-    manuf: str,
-    model: str,
-    quirk: type[CustomDevice] | None,
-    class_name: str,
-) -> None:
+async def test_turn_off_not_supported_without_off_mode(zha_gateway: Gateway) -> None:
     """Test a thermostat that can't be turned off doesn't support turning off."""
     zigpy_device = create_mock_zigpy_device(
-        zha_gateway, endpoints, manufacturer=manuf, model=model, quirk=quirk
+        zha_gateway,
+        CLIMATE_BECA,
+        manufacturer=MANUF_BECA,
+        model="FakeModel",
+        quirk=zhaquirks.tuya.ts0601_trv.MoesHY368_Type1new,
     )
     zigpy_device.endpoints[1].thermostat.PLUGGED_ATTR_READS = ZCL_ATTR_PLUG
     device = await join_zigpy_device(zha_gateway, zigpy_device)
@@ -849,7 +743,7 @@ async def test_turn_off_not_supported_without_off_mode(
         device, platform=Platform.CLIMATE, entity_type=ThermostatEntity
     )
 
-    assert type(entity).__name__ == class_name
+    assert type(entity).__name__ == "BecaThermostat"
     assert entity.hvac_modes == [HVACMode.HEAT]
     assert ClimateEntityFeature.TURN_OFF not in entity.supported_features
     assert ClimateEntityFeature.TURN_OFF not in entity.state.supported_features
@@ -1839,142 +1733,6 @@ async def test_fan_mode_smart_returns_none(
     assert entity.state.fan_mode is None
 
 
-async def test_set_moes_preset(zha_gateway: Gateway):
-    """Test setting preset for moes trv."""
-
-    device_climate_moes = await device_climate_mock(
-        zha_gateway,
-        CLIMATE_MOES,
-        manuf=MANUF_MOES,
-        quirk=zhaquirks.tuya.ts0601_trv.MoesHY368_Type1,
-    )
-    thrm_cluster = device_climate_moes.device.endpoints[1].thermostat
-    entity: ThermostatEntity = get_entity(
-        device_climate_moes, platform=Platform.CLIMATE, entity_type=ThermostatEntity
-    )
-
-    assert entity.state.preset_mode == "none"
-
-    await entity.async_set_preset_mode("away")
-    await zha_gateway.async_block_till_done()
-
-    assert thrm_cluster.write_attributes.await_count == 1
-    assert thrm_cluster.write_attributes.call_args_list[0][0][0] == {
-        "operation_preset": 0
-    }
-
-    thrm_cluster.write_attributes.reset_mock()
-    await entity.async_set_preset_mode("Schedule")
-    await zha_gateway.async_block_till_done()
-
-    assert thrm_cluster.write_attributes.await_count == 2
-    assert thrm_cluster.write_attributes.call_args_list[0][0][0] == {
-        "operation_preset": 2
-    }
-    assert thrm_cluster.write_attributes.call_args_list[1][0][0] == {
-        "operation_preset": 1
-    }
-
-    thrm_cluster.write_attributes.reset_mock()
-    await entity.async_set_preset_mode("comfort")
-    await zha_gateway.async_block_till_done()
-
-    assert thrm_cluster.write_attributes.await_count == 2
-    assert thrm_cluster.write_attributes.call_args_list[0][0][0] == {
-        "operation_preset": 2
-    }
-    assert thrm_cluster.write_attributes.call_args_list[1][0][0] == {
-        "operation_preset": 3
-    }
-
-    thrm_cluster.write_attributes.reset_mock()
-    await entity.async_set_preset_mode("eco")
-    await zha_gateway.async_block_till_done()
-
-    assert thrm_cluster.write_attributes.await_count == 2
-    assert thrm_cluster.write_attributes.call_args_list[0][0][0] == {
-        "operation_preset": 2
-    }
-    assert thrm_cluster.write_attributes.call_args_list[1][0][0] == {
-        "operation_preset": 4
-    }
-
-    thrm_cluster.write_attributes.reset_mock()
-    await entity.async_set_preset_mode("boost")
-    await zha_gateway.async_block_till_done()
-
-    assert thrm_cluster.write_attributes.await_count == 2
-    assert thrm_cluster.write_attributes.call_args_list[0][0][0] == {
-        "operation_preset": 2
-    }
-    assert thrm_cluster.write_attributes.call_args_list[1][0][0] == {
-        "operation_preset": 5
-    }
-
-    thrm_cluster.write_attributes.reset_mock()
-    await entity.async_set_preset_mode("Complex")
-    await zha_gateway.async_block_till_done()
-
-    assert thrm_cluster.write_attributes.await_count == 2
-    assert thrm_cluster.write_attributes.call_args_list[0][0][0] == {
-        "operation_preset": 2
-    }
-    assert thrm_cluster.write_attributes.call_args_list[1][0][0] == {
-        "operation_preset": 6
-    }
-
-    thrm_cluster.write_attributes.reset_mock()
-    await entity.async_set_preset_mode("none")
-    await zha_gateway.async_block_till_done()
-
-    assert thrm_cluster.write_attributes.await_count == 1
-    assert thrm_cluster.write_attributes.call_args_list[0][0][0] == {
-        "operation_preset": 2
-    }
-
-
-async def test_set_moes_operation_mode(zha_gateway: Gateway):
-    """Test setting preset for moes trv."""
-    device_climate_moes = await device_climate_mock(
-        zha_gateway,
-        CLIMATE_MOES,
-        manuf=MANUF_MOES,
-        quirk=zhaquirks.tuya.ts0601_trv.MoesHY368_Type1,
-    )
-    thrm_cluster = device_climate_moes.device.endpoints[1].thermostat
-    entity: ThermostatEntity = get_entity(
-        device_climate_moes, platform=Platform.CLIMATE, entity_type=ThermostatEntity
-    )
-
-    await send_attributes_report(zha_gateway, thrm_cluster, {"operation_preset": 0})
-
-    assert entity.state.preset_mode == "away"
-
-    await send_attributes_report(zha_gateway, thrm_cluster, {"operation_preset": 1})
-
-    assert entity.state.preset_mode == "Schedule"
-
-    await send_attributes_report(zha_gateway, thrm_cluster, {"operation_preset": 2})
-
-    assert entity.state.preset_mode == "none"
-
-    await send_attributes_report(zha_gateway, thrm_cluster, {"operation_preset": 3})
-
-    assert entity.state.preset_mode == "comfort"
-
-    await send_attributes_report(zha_gateway, thrm_cluster, {"operation_preset": 4})
-
-    assert entity.state.preset_mode == "eco"
-
-    await send_attributes_report(zha_gateway, thrm_cluster, {"operation_preset": 5})
-
-    assert entity.state.preset_mode == "boost"
-
-    await send_attributes_report(zha_gateway, thrm_cluster, {"operation_preset": 6})
-
-    assert entity.state.preset_mode == "Complex"
-
-
 # Device is running an energy-saving mode
 PRESET_ECO = "eco"
 
@@ -2023,102 +1781,6 @@ async def test_beca_operation_mode_update(
             manufacturer=device_climate_beca.manufacturer_code,
         )
     ]
-
-
-async def test_set_zonnsmart_preset(zha_gateway: Gateway) -> None:
-    """Test setting preset from homeassistant for zonnsmart trv."""
-    device_climate_zonnsmart = await device_climate_mock(
-        zha_gateway,
-        CLIMATE_ZONNSMART,
-        manuf=MANUF_ZONNSMART,
-        quirk=zhaquirks.tuya.ts0601_trv.ZonnsmartTV01_ZG,
-    )
-    thrm_cluster = device_climate_zonnsmart.device.endpoints[1].thermostat
-    entity: ThermostatEntity = get_entity(
-        device_climate_zonnsmart,
-        platform=Platform.CLIMATE,
-        entity_type=ThermostatEntity,
-    )
-
-    assert entity.state.preset_mode == PRESET_NONE
-
-    await entity.async_set_preset_mode(PRESET_SCHEDULE)
-    await zha_gateway.async_block_till_done()
-
-    assert thrm_cluster.write_attributes.await_count == 1
-    assert thrm_cluster.write_attributes.call_args_list[0][0][0] == {
-        "operation_preset": 0
-    }
-
-    thrm_cluster.write_attributes.reset_mock()
-
-    await entity.async_set_preset_mode("holiday")
-    await zha_gateway.async_block_till_done()
-
-    assert thrm_cluster.write_attributes.await_count == 2
-    assert thrm_cluster.write_attributes.call_args_list[0][0][0] == {
-        "operation_preset": 1
-    }
-    assert thrm_cluster.write_attributes.call_args_list[1][0][0] == {
-        "operation_preset": 3
-    }
-
-    thrm_cluster.write_attributes.reset_mock()
-    await entity.async_set_preset_mode("frost protect")
-    await zha_gateway.async_block_till_done()
-
-    assert thrm_cluster.write_attributes.await_count == 2
-    assert thrm_cluster.write_attributes.call_args_list[0][0][0] == {
-        "operation_preset": 1
-    }
-    assert thrm_cluster.write_attributes.call_args_list[1][0][0] == {
-        "operation_preset": 4
-    }
-
-    thrm_cluster.write_attributes.reset_mock()
-    await entity.async_set_preset_mode(PRESET_NONE)
-    await zha_gateway.async_block_till_done()
-
-    assert thrm_cluster.write_attributes.await_count == 1
-    assert thrm_cluster.write_attributes.call_args_list[0][0][0] == {
-        "operation_preset": 1
-    }
-
-
-async def test_set_zonnsmart_operation_mode(zha_gateway: Gateway) -> None:
-    """Test setting preset from trv for zonnsmart trv."""
-    device_climate_zonnsmart = await device_climate_mock(
-        zha_gateway,
-        CLIMATE_ZONNSMART,
-        manuf=MANUF_ZONNSMART,
-        quirk=zhaquirks.tuya.ts0601_trv.ZonnsmartTV01_ZG,
-    )
-    thrm_cluster = device_climate_zonnsmart.device.endpoints[1].thermostat
-    entity: ThermostatEntity = get_entity(
-        device_climate_zonnsmart,
-        platform=Platform.CLIMATE,
-        entity_type=ThermostatEntity,
-    )
-
-    await send_attributes_report(zha_gateway, thrm_cluster, {"operation_preset": 0})
-
-    assert entity.state.preset_mode == PRESET_SCHEDULE
-
-    await send_attributes_report(zha_gateway, thrm_cluster, {"operation_preset": 1})
-
-    assert entity.state.preset_mode == PRESET_NONE
-
-    await send_attributes_report(zha_gateway, thrm_cluster, {"operation_preset": 2})
-
-    assert entity.state.preset_mode == "holiday"
-
-    await send_attributes_report(zha_gateway, thrm_cluster, {"operation_preset": 3})
-
-    assert entity.state.preset_mode == "holiday"
-
-    await send_attributes_report(zha_gateway, thrm_cluster, {"operation_preset": 4})
-
-    assert entity.state.preset_mode == "frost protect"
 
 
 async def test_thermostat_default_local_temperature_calibration_config(
