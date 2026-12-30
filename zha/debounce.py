@@ -91,8 +91,10 @@ class Debouncer(Generic[_R_co]):  # noqa: UP046
 
             return False
 
-        # Locked means a call is in progress. Any call is good, so abort.
+        # Locked means a call is in progress. It may have read its inputs before this
+        # request, so run again once its cooldown ends (scheduled when it finishes).
         if self._execute_lock.locked():
+            self._execute_at_end_of_timer = True
             return False
 
         if not self.immediate:
