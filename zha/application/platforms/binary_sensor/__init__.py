@@ -33,10 +33,7 @@ from zha.application.platforms.binary_sensor.const import (
     IAS_ZONE_CLASS_MAPPING,
     BinarySensorDeviceClass,
 )
-from zha.application.platforms.const import (
-    SMARTTHINGS_ACCELERATION_CLUSTER,
-    TUYA_MANUFACTURER_CLUSTER,
-)
+from zha.application.platforms.const import SMARTTHINGS_ACCELERATION_CLUSTER
 from zha.application.platforms.helpers import validate_device_class
 from zha.application.platforms.legacy_quirks import AQARA_OPPLE_CLUSTER
 from zha.quirks import DANFOSS_ALLY_THERMOSTAT
@@ -460,29 +457,6 @@ class SinopeLeakStatus(BinarySensor):
         server_clusters=frozenset({IasZone.cluster_id}),
         models=frozenset({"WL4200", "WL4200S"}),
     )
-
-
-@register_entity(TUYA_MANUFACTURER_CLUSTER)
-class FrostLock(BinarySensor):
-    """ZHA BinarySensor."""
-
-    _attribute_name = "frost_lock"
-    _unique_id_suffix = "frost_lock"
-    _attr_device_class: BinarySensorDeviceClass = BinarySensorDeviceClass.LOCK
-    _attr_translation_key: str = "frost_lock"
-    _cluster_id = TUYA_MANUFACTURER_CLUSTER
-
-    _cluster_match = ClusterMatch(
-        server_clusters=frozenset({TUYA_MANUFACTURER_CLUSTER}),
-        manufacturers=frozenset({"_TZE200_htnnfasr"}),
-    )
-
-    @staticmethod
-    def parse(value: bool | int) -> bool:
-        """Parse the raw attribute into a bool state."""
-        # The attribute is True while the frost guard is active and irrigation is
-        # locked, but the LOCK device class is on when unlocked
-        return not value
 
 
 @register_entity(AQARA_OPPLE_CLUSTER)
