@@ -1325,7 +1325,16 @@ async def test_extended_device_info(zha_gateway: Gateway) -> None:
             RouteRecordRequired=1,
             Reserved=0,
             NextHop=0x5678,
-        )
+        ),
+        zdo_t.Route(
+            DstNWK=0x2345,
+            RouteStatus=zdo_t.RouteStatus.Inactive,
+            MemoryConstrained=1,
+            ManyToOne=0,
+            RouteRecordRequired=1,
+            Reserved=0,
+            NextHop=0x6789,
+        ),
     ]
 
     info = zha_device.extended_device_info
@@ -1350,7 +1359,15 @@ async def test_extended_device_info(zha_gateway: Gateway) -> None:
             "many_to_one": 1,
             "route_record_required": 1,
             "next_hop": 0x5678,
-        }
+        },
+        {
+            "dest_nwk": 0x2345,
+            "route_status": "Inactive",
+            "memory_constrained": 1,
+            "many_to_one": 0,
+            "route_record_required": 1,
+            "next_hop": 0x6789,
+        },
     ]
     assert [endpoint.name for endpoint in info.endpoint_names] == [
         "ON_OFF_SWITCH",
