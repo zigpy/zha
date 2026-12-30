@@ -217,6 +217,22 @@ async def test_alarm_control_panel(
     await zha_gateway.async_block_till_done()
     assert alarm_entity.state.alarm_state == AlarmState.ARMED_NIGHT
 
+    # panel asks for the current status
+    cluster.client_command.reset_mock()
+    cluster.listener_event("cluster_command", 1, 7, [])
+    await zha_gateway.async_block_till_done()
+    assert cluster.client_command.mock_calls == [
+        call(
+            5,
+            security.IasAce.PanelStatus.Armed_Night,
+            0,
+            security.IasAce.AudibleNotification.Default_Sound,
+            security.IasAce.AlarmStatus.No_Alarm,
+        )
+    ]
+    assert cluster.client_command.await_count == 1
+    assert alarm_entity.state.alarm_state == AlarmState.ARMED_NIGHT
+
     # disarm from panel with bad code
     cluster.listener_event(
         "cluster_command", 1, 0, [security.IasAce.ArmMode.Disarm, "", 0]
