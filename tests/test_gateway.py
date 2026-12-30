@@ -273,6 +273,55 @@ async def test_gateway_starts_entity_exception(
         await zha_gateway.shutdown()
 
 
+async def test_startup_initializes_devices_from_cache_once(
+    zha_data: ZHAData,
+    zigpy_app_controller: ControllerApplication,
+) -> None:
+    """Test that startup initializes devices from the zigpy cache only once."""
+
+    zha_data.config.device_options.enable_mains_startup_polling = False
+    zigpy_app_controller.add_device(
+        nwk=0x1234, ieee=zigpy.types.EUI64.convert("11:22:33:44:55:66:77:88")
+    )
+
+    with (
+        patch(
+            "bellows.zigbee.application.ControllerApplication.new",
+            return_value=zigpy_app_controller,
+        ),
+        patch.object(
+            Device,
+            "async_initialize",
+            autospec=True,
+            side_effect=Device.async_initialize,
+        ) as mock_initialize,
+    ):
+        zha_gateway = await Gateway.async_from_config(zha_data)
+        await zha_gateway.async_initialize()
+
+        coordinator = zha_gateway.coordinator_zha_device
+        assert len(zha_gateway.devices) == 2
+        assert mock_initialize.mock_calls == [
+            call(device, from_cache=True) for device in zha_gateway.devices.values()
+        ]
+        mock_initialize.reset_mock()
+
+        # A message received in between, but not handled yet, adds a counter
+        counters = zigpy_app_controller.state.counters["ezsp_counters"]
+        asyncio.get_running_loop().call_soon(counters.__getitem__, "new_counter")
+        await zha_gateway.async_initialize_devices_and_entities()
+        await zha_gateway.async_block_till_done(wait_background_tasks=True)
+
+    # Only the coordinator is initialized again, to add a sensor for the counter
+    assert mock_initialize.mock_calls == [call(coordinator, from_cache=True)]
+    assert any(
+        "new_counter" in unique_id for _, unique_id in coordinator.platform_entities
+    )
+    assert zha_gateway.config.allow_polling is True
+
+    await zha_gateway.shutdown()
+
+
 @pytest.mark.parametrize(("enabled", "await_count"), [(True, 1), (False, 0)])
 async def test_mains_devices_startup_polling_config(
     zha_data: ZHAData,
