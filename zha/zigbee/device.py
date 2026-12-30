@@ -931,7 +931,7 @@ class BaseDevice[ZigpyDeviceT: ZigpyBaseDevice](LogMixin, EventBase):
             entity.on_add()
             self._pending_entities.append(entity)
 
-    def _add_entity(self, entity: PlatformEntity, *, emit_event: bool = True) -> None:
+    def _add_entity(self, entity: PlatformEntity) -> None:
         """Add an entity to the device."""
         key = (entity.PLATFORM, entity.unique_id)
 
@@ -944,15 +944,6 @@ class BaseDevice[ZigpyDeviceT: ZigpyBaseDevice](LogMixin, EventBase):
 
         # `entity.on_add()` is assumed to have been called already
         self._platform_entities[key] = entity
-
-        if emit_event:
-            self.emit(
-                DeviceEntityAddedEvent.event_type,
-                DeviceEntityAddedEvent(
-                    platform=entity.PLATFORM,
-                    unique_id=entity.unique_id,
-                ),
-            )
 
     async def _remove_entity(
         self,
@@ -1029,7 +1020,19 @@ class BaseDevice[ZigpyDeviceT: ZigpyBaseDevice](LogMixin, EventBase):
 
         # Finally, add the new entities
         for entity in new_entities.values():
-            self._add_entity(entity, emit_event=emit_event)
+            self._add_entity(entity)
+
+        # Consumers read the state of an added entity right away. It can depend on
+        # another new entity (the selects of a siren read it), so add all of them first.
+        if emit_event:
+            for entity in new_entities.values():
+                self.emit(
+                    DeviceEntityAddedEvent.event_type,
+                    DeviceEntityAddedEvent(
+                        platform=entity.PLATFORM,
+                        unique_id=entity.unique_id,
+                    ),
+                )
 
         # New entities have no listener yet (consumers capture their initial state when
         # the add event registers them), so silence their changes
