@@ -8,7 +8,7 @@
   "friendly_model": "3RVS01031Z",
   "name": "Third Reality, Inc 3RVS01031Z",
   "quirk_applied": true,
-  "quirk_class": "zhaquirks.thirdreality.vibrate:Vibrate",
+  "quirk_class": "zhaquirks.thirdreality.vibrate:(Third Reality, Inc / 3RVS01031Z)",
   "exposes_features": [],
   "manufacturer_code": 4659,
   "power_source": "Battery or Unknown",
@@ -137,26 +137,7 @@
         {
           "cluster_id": "0xfff1",
           "endpoint_attribute": null,
-          "attributes": [
-            {
-              "id": "0x0001",
-              "name": "x_axis",
-              "zcl_type": "int16",
-              "value": 1984
-            },
-            {
-              "id": "0x0002",
-              "name": "y_axis",
-              "zcl_type": "int16",
-              "value": 1265
-            },
-            {
-              "id": "0x0003",
-              "name": "z_axis",
-              "zcl_type": "int16",
-              "value": 1984
-            }
-          ]
+          "attributes": []
         }
       ],
       "out_clusters": [
@@ -229,9 +210,39 @@
         "device_ieee": "28:2c:02:bf:ff:eb:ae:fe",
         "endpoint_id": 1,
         "available": true,
+        "child_device_id": null,
         "group_id": null,
         "is_on": false,
         "attribute_name": "zone_status"
+      }
+    ],
+    "number": [
+      {
+        "fallback_name": "Detection interval",
+        "unique_id": "28:2c:02:bf:ff:eb:ae:fe-1-cool_down_time",
+        "migrate_unique_ids": [],
+        "platform": "number",
+        "class_name": "NumberConfigurationEntity",
+        "translation_key": "detection_interval",
+        "translation_placeholders": null,
+        "device_class": "duration",
+        "state_class": null,
+        "entity_category": "config",
+        "entity_registry_enabled_default": true,
+        "enabled": true,
+        "primary": false,
+        "extra_state_attribute_names": [],
+        "device_ieee": "28:2c:02:bf:ff:eb:ae:fe",
+        "endpoint_id": 1,
+        "available": true,
+        "child_device_id": null,
+        "group_id": null,
+        "native_value": null,
+        "mode": "auto",
+        "native_max_value": 7200,
+        "native_min_value": 0,
+        "native_step": 1.0,
+        "native_unit_of_measurement": "s"
       }
     ],
     "sensor": [
@@ -253,6 +264,7 @@
         "device_ieee": "28:2c:02:bf:ff:eb:ae:fe",
         "endpoint_id": null,
         "available": true,
+        "child_device_id": null,
         "group_id": null,
         "native_value": null,
         "suggested_display_precision": null,
@@ -276,6 +288,7 @@
         "device_ieee": "28:2c:02:bf:ff:eb:ae:fe",
         "endpoint_id": null,
         "available": true,
+        "child_device_id": null,
         "group_id": null,
         "native_value": null,
         "suggested_display_precision": null,
@@ -303,6 +316,7 @@
         "device_ieee": "28:2c:02:bf:ff:eb:ae:fe",
         "endpoint_id": 1,
         "available": true,
+        "child_device_id": null,
         "group_id": null,
         "native_value": 83.5,
         "suggested_display_precision": 0,
@@ -310,6 +324,78 @@
         "battery_size": null,
         "battery_quantity": null,
         "battery_voltage": 3.1
+      },
+      {
+        "fallback_name": "Acceleration X",
+        "unique_id": "28:2c:02:bf:ff:eb:ae:fe-1-x_acceleration",
+        "migrate_unique_ids": [],
+        "platform": "sensor",
+        "class_name": "Sensor",
+        "translation_key": "acceleration_x",
+        "translation_placeholders": null,
+        "device_class": null,
+        "state_class": "measurement",
+        "entity_category": null,
+        "entity_registry_enabled_default": true,
+        "enabled": true,
+        "primary": false,
+        "extra_state_attribute_names": [],
+        "device_ieee": "28:2c:02:bf:ff:eb:ae:fe",
+        "endpoint_id": 1,
+        "available": true,
+        "child_device_id": null,
+        "group_id": null,
+        "native_value": null,
+        "suggested_display_precision": null,
+        "unit": "g"
+      },
+      {
+        "fallback_name": "Acceleration Y",
+        "unique_id": "28:2c:02:bf:ff:eb:ae:fe-1-y_acceleration",
+        "migrate_unique_ids": [],
+        "platform": "sensor",
+        "class_name": "Sensor",
+        "translation_key": "acceleration_y",
+        "translation_placeholders": null,
+        "device_class": null,
+        "state_class": "measurement",
+        "entity_category": null,
+        "entity_registry_enabled_default": true,
+        "enabled": true,
+        "primary": false,
+        "extra_state_attribute_names": [],
+        "device_ieee": "28:2c:02:bf:ff:eb:ae:fe",
+        "endpoint_id": 1,
+        "available": true,
+        "child_device_id": null,
+        "group_id": null,
+        "native_value": null,
+        "suggested_display_precision": null,
+        "unit": "g"
+      },
+      {
+        "fallback_name": "Acceleration Z",
+        "unique_id": "28:2c:02:bf:ff:eb:ae:fe-1-z_acceleration",
+        "migrate_unique_ids": [],
+        "platform": "sensor",
+        "class_name": "Sensor",
+        "translation_key": "acceleration_z",
+        "translation_placeholders": null,
+        "device_class": null,
+        "state_class": "measurement",
+        "entity_category": null,
+        "entity_registry_enabled_default": true,
+        "enabled": true,
+        "primary": false,
+        "extra_state_attribute_names": [],
+        "device_ieee": "28:2c:02:bf:ff:eb:ae:fe",
+        "endpoint_id": 1,
+        "available": true,
+        "child_device_id": null,
+        "group_id": null,
+        "native_value": null,
+        "suggested_display_precision": null,
+        "unit": "g"
       }
     ],
     "update": [
@@ -331,6 +417,7 @@
         "device_ieee": "28:2c:02:bf:ff:eb:ae:fe",
         "endpoint_id": 1,
         "available": true,
+        "child_device_id": null,
         "group_id": null,
         "installed_version": "0x00000028",
         "in_progress": false,
@@ -343,6 +430,7 @@
       }
     ]
   },
+  "child_devices": [],
   "neighbors": [],
   "routes": []
 }

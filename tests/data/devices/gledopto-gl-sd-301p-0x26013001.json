@@ -7,8 +7,8 @@
   "friendly_manufacturer": "GLEDOPTO",
   "friendly_model": "GL-SD-301P",
   "name": "GLEDOPTO GL-SD-301P",
-  "quirk_applied": false,
-  "quirk_class": "zigpy.device.ZigbeeDevice",
+  "quirk_applied": true,
+  "quirk_class": "zhaquirks.gledopto.glsd_dimmer:(GLEDOPTO / GL-SD-001P)",
   "exposes_features": [],
   "manufacturer_code": 4687,
   "power_source": "Mains",
@@ -141,72 +141,6 @@
           ]
         },
         {
-          "cluster_id": "0x0300",
-          "endpoint_attribute": "light_color",
-          "attributes": [
-            {
-              "id": "0x400a",
-              "name": "color_capabilities",
-              "zcl_type": "map16",
-              "value": 0
-            },
-            {
-              "id": "0x4002",
-              "name": "color_loop_active",
-              "zcl_type": "uint8",
-              "value": 0
-            },
-            {
-              "id": "0x0008",
-              "name": "color_mode",
-              "zcl_type": "enum8",
-              "value": 5
-            },
-            {
-              "id": "0x400c",
-              "name": "color_temp_physical_max",
-              "zcl_type": "uint16",
-              "value": 495
-            },
-            {
-              "id": "0x400b",
-              "name": "color_temp_physical_min",
-              "zcl_type": "uint16",
-              "value": 158
-            },
-            {
-              "id": "0x0007",
-              "name": "color_temperature",
-              "zcl_type": "uint16",
-              "value": 495
-            },
-            {
-              "id": "0x0003",
-              "name": "current_x",
-              "zcl_type": "uint16",
-              "value": 11653
-            },
-            {
-              "id": "0x0004",
-              "name": "current_y",
-              "zcl_type": "uint16",
-              "value": 46664
-            },
-            {
-              "id": "0x000f",
-              "name": "options",
-              "zcl_type": "map8",
-              "value": 0
-            },
-            {
-              "id": "0x4010",
-              "name": "start_up_color_temperature",
-              "zcl_type": "uint16",
-              "value": 65535
-            }
-          ]
-        },
-        {
           "cluster_id": "0x1000",
           "endpoint_attribute": "lightlink",
           "attributes": []
@@ -309,6 +243,7 @@
         "device_ieee": "ab:cd:ef:12:40:cb:4a:aa",
         "endpoint_id": 11,
         "available": true,
+        "child_device_id": null,
         "group_id": null,
         "command": "identify",
         "args": [
@@ -336,55 +271,29 @@
         "device_ieee": "ab:cd:ef:12:40:cb:4a:aa",
         "endpoint_id": 11,
         "available": true,
+        "child_device_id": null,
         "group_id": null,
         "on": true,
         "brightness": 254,
         "xy_color": null,
-        "color_temp": 495,
+        "color_temp": null,
         "effect_list": [
           "off"
         ],
         "effect": "off",
         "supported_features": 40,
-        "color_mode": "color_temp",
+        "color_mode": "brightness",
         "supported_color_modes": [
           "brightness",
-          "color_temp",
           "onoff"
         ],
         "off_with_transition": false,
         "off_brightness": null,
-        "min_mireds": 158,
-        "max_mireds": 495
+        "min_mireds": 153,
+        "max_mireds": 500
       }
     ],
     "number": [
-      {
-        "fallback_name": null,
-        "unique_id": "ab:cd:ef:12:40:cb:4a:aa-11-768-start_up_color_temperature",
-        "migrate_unique_ids": [],
-        "platform": "number",
-        "class_name": "StartUpColorTemperatureConfigurationEntity",
-        "translation_key": "start_up_color_temperature",
-        "translation_placeholders": null,
-        "device_class": null,
-        "state_class": null,
-        "entity_category": "config",
-        "entity_registry_enabled_default": true,
-        "enabled": true,
-        "primary": false,
-        "extra_state_attribute_names": [],
-        "device_ieee": "ab:cd:ef:12:40:cb:4a:aa",
-        "endpoint_id": 11,
-        "available": true,
-        "group_id": null,
-        "native_value": 65535,
-        "mode": "auto",
-        "native_max_value": 495,
-        "native_min_value": 158,
-        "native_step": 1.0,
-        "native_unit_of_measurement": null
-      },
       {
         "fallback_name": null,
         "unique_id": "ab:cd:ef:12:40:cb:4a:aa-11-8-start_up_current_level",
@@ -403,6 +312,7 @@
         "device_ieee": "ab:cd:ef:12:40:cb:4a:aa",
         "endpoint_id": 11,
         "available": true,
+        "child_device_id": null,
         "group_id": null,
         "native_value": 255,
         "mode": "auto",
@@ -431,6 +341,7 @@
         "device_ieee": "ab:cd:ef:12:40:cb:4a:aa",
         "endpoint_id": 11,
         "available": true,
+        "child_device_id": null,
         "group_id": null,
         "current_option": "On",
         "enum": "StartUpOnOff",
@@ -461,6 +372,7 @@
         "device_ieee": "ab:cd:ef:12:40:cb:4a:aa",
         "endpoint_id": null,
         "available": true,
+        "child_device_id": null,
         "group_id": null,
         "native_value": 120,
         "suggested_display_precision": null,
@@ -484,6 +396,7 @@
         "device_ieee": "ab:cd:ef:12:40:cb:4a:aa",
         "endpoint_id": null,
         "available": true,
+        "child_device_id": null,
         "group_id": null,
         "native_value": -81,
         "suggested_display_precision": null,
@@ -509,6 +422,7 @@
         "device_ieee": "ab:cd:ef:12:40:cb:4a:aa",
         "endpoint_id": 11,
         "available": true,
+        "child_device_id": null,
         "group_id": null,
         "installed_version": "0x26013001",
         "in_progress": false,
@@ -521,6 +435,7 @@
       }
     ]
   },
+  "child_devices": [],
   "neighbors": [],
   "routes": []
 }

@@ -50,11 +50,21 @@ async def test_lock(zha_gateway: Gateway) -> None:
     assert entity.state.is_locked is False
 
     # set state to locked
-    await send_attributes_report(zha_gateway, cluster, {1: 0, 0: 1, 2: 2})
+    await send_attributes_report(
+        zha_gateway, cluster, {closures.DoorLock.AttributeDefs.lock_state: 1}
+    )
+    assert entity.state.is_locked is True
+
+    # reports of other door lock attributes leave the state alone
+    await send_attributes_report(
+        zha_gateway, cluster, {closures.DoorLock.AttributeDefs.lock_type: 2}
+    )
     assert entity.state.is_locked is True
 
     # set state to unlocked
-    await send_attributes_report(zha_gateway, cluster, {1: 0, 0: 2, 2: 3})
+    await send_attributes_report(
+        zha_gateway, cluster, {closures.DoorLock.AttributeDefs.lock_state: 2}
+    )
     assert entity.state.is_locked is False
 
     # lock from HA
@@ -219,3 +229,32 @@ async def test_lock_state_restoration(zha_gateway: Gateway) -> None:
 
     entity.restore_external_state_attributes(state=STATE_UNLOCKED)
     assert entity.state.is_locked is False
+
+
+async def test_lock_state_restoration_ignores_unavailable(
+    zha_gateway: Gateway,
+) -> None:
+    """A lock that was unavailable before a restart keeps its cached state."""
+    zigpy_device = create_mock_zigpy_device(zha_gateway, ZIGPY_LOCK)
+    cluster = zigpy_device.endpoints[1].door_lock
+    cluster.PLUGGED_ATTR_READS = {
+        closures.DoorLock.AttributeDefs.lock_state.name: closures.LockState.Locked
+    }
+    update_attribute_cache(cluster)
+    zha_device = await join_zigpy_device(zha_gateway, zigpy_device)
+
+    entity = get_entity(zha_device, platform=Platform.LOCK)
+    assert entity.state.is_locked is True
+
+    # Home Assistant restores the last state it stored, which is "unavailable"
+    # when the lock was unavailable at that time
+    for state in ("unavailable", "unknown", None):
+        entity.restore_external_state_attributes(state=state)
+        assert entity.state.is_locked is True
+
+    entity.restore_external_state_attributes(state=STATE_UNLOCKED)
+    assert entity.state.is_locked is False
+
+    for state in ("unavailable", "unknown", None):
+        entity.restore_external_state_attributes(state=state)
+        assert entity.state.is_locked is False
