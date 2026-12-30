@@ -48,32 +48,6 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
-PLATFORMS = (
-    Platform.ALARM_CONTROL_PANEL,
-    Platform.BINARY_SENSOR,
-    Platform.BUTTON,
-    Platform.CLIMATE,
-    Platform.COVER,
-    Platform.DEVICE_TRACKER,
-    Platform.EVENT,
-    Platform.FAN,
-    Platform.INFRARED,
-    Platform.LIGHT,
-    Platform.LOCK,
-    Platform.NUMBER,
-    Platform.SELECT,
-    Platform.SENSOR,
-    Platform.SIREN,
-    Platform.SWITCH,
-    Platform.UPDATE,
-)
-
-GROUP_PLATFORMS = (
-    Platform.FAN,
-    Platform.LIGHT,
-    Platform.SWITCH,
-)
-
 
 def _pick_primary_cluster(endpoint: Endpoint, match: ClusterMatch) -> Cluster | None:
     """Pick the primary cluster for an entity from a ClusterMatch."""
@@ -200,6 +174,11 @@ def discover_entities_for_endpoint(endpoint: Endpoint) -> Iterator[ZclPlatformEn
     in_cluster_ids_with_renamed = set(endpoint.zigpy_endpoint.in_clusters)
     out_cluster_ids_with_renamed = set(endpoint.zigpy_endpoint.out_clusters)
 
+    # A cluster ID can be both an input and an output cluster of the endpoint, and the
+    # match below doesn't depend on which of the two led to the entity class: check
+    # each class once, or it would be created twice
+    checked_entity_classes: set[type[ZclPlatformEntity]] = set()
+
     for cluster in itertools.chain(
         endpoint.zigpy_endpoint.in_clusters.values(),
         endpoint.zigpy_endpoint.out_clusters.values(),
@@ -207,6 +186,10 @@ def discover_entities_for_endpoint(endpoint: Endpoint) -> Iterator[ZclPlatformEn
         # To speed up lookups, we key ENTITY_REGISTRY by cluster ID. First, we find all
         # compatible entities and their matching criteria.
         for entity_class in ENTITY_REGISTRY.get(cluster.cluster_id, []):
+            if entity_class in checked_entity_classes:
+                continue
+            checked_entity_classes.add(entity_class)
+
             if entity_class._cluster_match is None:
                 continue
             match = entity_class._cluster_match
@@ -325,18 +308,6 @@ def discover_entities_for_endpoint(endpoint: Endpoint) -> Iterator[ZclPlatformEn
                 )
 
         selected_matches = matches_by_priority[highest_priority]
-
-        # Use platform overrides to replace the results of the normal priority scoring
-        # system when competing entities are part of the same feature group
-        if platform_override is not None and feature is not None:
-            override_matches = [
-                (match, entity)
-                for priority_matches in matches_by_priority.values()
-                for match, entity in priority_matches
-                if platform_override == entity.PLATFORM
-            ]
-            if override_matches:
-                selected_matches = override_matches
 
         for match, entity_class in selected_matches:
             _LOGGER.debug(

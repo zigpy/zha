@@ -620,7 +620,7 @@
         "group_id": null,
         "native_value": 30.0,
         "mode": "box",
-        "native_max_value": 327.67,
+        "native_max_value": 327.5,
         "native_min_value": 5.0,
         "native_step": 0.5,
         "native_unit_of_measurement": "\u00b0C"
@@ -648,7 +648,7 @@
         "native_value": 5.0,
         "mode": "box",
         "native_max_value": 30.0,
-        "native_min_value": -273.15000000000003,
+        "native_min_value": -273.0,
         "native_step": 0.5,
         "native_unit_of_measurement": "\u00b0C"
       },
@@ -728,8 +728,8 @@
         "group_id": null,
         "native_value": 30.0,
         "mode": "auto",
-        "native_max_value": 3000,
-        "native_min_value": -500,
+        "native_max_value": 30,
+        "native_min_value": -5,
         "native_step": 0.5,
         "native_unit_of_measurement": "\u00b0C"
       },
@@ -755,8 +755,8 @@
         "group_id": null,
         "native_value": 5.0,
         "mode": "auto",
-        "native_max_value": 3000,
-        "native_min_value": -500,
+        "native_max_value": 30,
+        "native_min_value": -5,
         "native_step": 0.5,
         "native_unit_of_measurement": "\u00b0C"
       },
@@ -782,8 +782,8 @@
         "group_id": null,
         "native_value": null,
         "mode": "auto",
-        "native_max_value": 32767,
-        "native_min_value": -32768,
+        "native_max_value": 327.6,
+        "native_min_value": -327.6,
         "native_step": 0.1,
         "native_unit_of_measurement": "\u00b0C"
       }
@@ -1194,7 +1194,7 @@
         "translation_key": "external_temperature",
         "translation_placeholders": null,
         "device_class": "temperature",
-        "state_class": null,
+        "state_class": "measurement",
         "entity_category": null,
         "entity_registry_enabled_default": true,
         "enabled": true,
@@ -1242,7 +1242,7 @@
         "translation_key": "local_temperature",
         "translation_placeholders": null,
         "device_class": "temperature",
-        "state_class": null,
+        "state_class": "measurement",
         "entity_category": null,
         "entity_registry_enabled_default": true,
         "enabled": true,

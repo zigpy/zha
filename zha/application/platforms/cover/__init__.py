@@ -13,13 +13,7 @@ from typing import TYPE_CHECKING, Any
 from zigpy.profiles import zha
 from zigpy.profiles.zha import PROFILE_ID as ZHA_PROFILE_ID
 from zigpy.profiles.zll import PROFILE_ID as ZLL_PROFILE_ID
-from zigpy.zcl import (
-    AttributeReadEvent,
-    AttributeReportedEvent,
-    AttributeUpdatedEvent,
-    AttributeWrittenEvent,
-    ReportingConfig,
-)
+from zigpy.zcl import ReportingConfig
 from zigpy.zcl.clusters.closures import (
     Shade as ShadeCluster,
     WindowCovering,
@@ -32,6 +26,7 @@ from zha.application import Platform
 from zha.application.helpers import safe_read
 from zha.application.platforms import (
     AttrConfig,
+    AttributeEvent,
     BaseEntityState,
     ClusterConfig,
     ClusterMatch,
@@ -257,17 +252,7 @@ class Cover(BaseCover, ZclPlatformEntity):
     def on_add(self) -> None:
         """Run when entity is added."""
         super().on_add()
-        for event_type in (
-            AttributeReadEvent,
-            AttributeReportedEvent,
-            AttributeUpdatedEvent,
-            AttributeWrittenEvent,
-        ):
-            self._on_remove_callbacks.append(
-                self._cluster.on_event(
-                    event_type.event_type, self.handle_attribute_updated
-                )
-            )
+        self._listen_to_attribute_events(self._cluster, self.handle_attribute_updated)
         self._on_remove_callbacks.extend(
             (self._clear_lift_transition, self._clear_tilt_transition)
         )
@@ -339,13 +324,9 @@ class Cover(BaseCover, ZclPlatformEntity):
         """
         if not self.supported_features & CoverEntityFeature.OPEN:
             return None
-        lift_percentage = self._cluster.get(
-            WCAttrs.current_position_lift_percentage.name
+        return self._zcl_percentage_to_ha_position(
+            self._cluster.get(WCAttrs.current_position_lift_percentage.name)
         )
-        if lift_percentage is None:
-            return None
-        # ZCL 0=open / 100=closed → HA 0=closed / 100=open
-        return 100 - lift_percentage
 
     @property
     def current_cover_tilt_position(self) -> int | None:
@@ -356,12 +337,9 @@ class Cover(BaseCover, ZclPlatformEntity):
         """
         if not self.supported_features & CoverEntityFeature.OPEN_TILT:
             return None
-        tilt_percentage = self._cluster.get(
-            WCAttrs.current_position_tilt_percentage.name
+        return self._zcl_percentage_to_ha_position(
+            self._cluster.get(WCAttrs.current_position_tilt_percentage.name)
         )
-        if tilt_percentage is None:
-            return None
-        return 100 - tilt_percentage
 
     @property
     def _previous_cover_position(self) -> int | None:
@@ -459,16 +437,20 @@ class Cover(BaseCover, ZclPlatformEntity):
             self._tilt_position_history,
         )
 
-        # Clear transition if the cover axis is not moving, else update the timer
-        if self._lift_state not in (CoverState.OPENING, CoverState.CLOSING):
+        # Clear transition if the cover axis is not moving, else update the timer.
+        # An axis with an unknown position (state None) keeps a running transition
+        # until its timer runs out: the direction shows once a position is reported.
+        if self._lift_state in (CoverState.OPENING, CoverState.CLOSING):
+            if is_lift_update:
+                self._start_lift_transition(is_position_update=True)
+        elif self._lift_state is not None or self._lift_transition_timer is None:
             self._clear_lift_transition()
-        elif is_lift_update:
-            self._start_lift_transition(is_position_update=True)
 
-        if self._tilt_state not in (CoverState.OPENING, CoverState.CLOSING):
+        if self._tilt_state in (CoverState.OPENING, CoverState.CLOSING):
+            if is_tilt_update:
+                self._start_tilt_transition(is_position_update=True)
+        elif self._tilt_state is not None or self._tilt_transition_timer is None:
             self._clear_tilt_transition()
-        elif is_tilt_update:
-            self._start_tilt_transition(is_position_update=True)
 
         # Keep the last direction if either axis is still moving
         if (
@@ -588,13 +570,7 @@ class Cover(BaseCover, ZclPlatformEntity):
             return
         self._determine_cover_state(refresh=True)
 
-    def handle_attribute_updated(
-        self,
-        event: AttributeReadEvent
-        | AttributeReportedEvent
-        | AttributeUpdatedEvent
-        | AttributeWrittenEvent,
-    ) -> None:
+    def handle_attribute_updated(self, event: AttributeEvent) -> None:
         """Handle position updates from the WindowCovering cluster.
 
         The previous position is retained for use in state determination.
@@ -686,7 +662,6 @@ class Cover(BaseCover, ZclPlatformEntity):
 
     async def async_set_cover_position(self, position: int) -> None:
         """Move the cover to a specific position."""
-        assert self.current_cover_position is not None
         target_position = position
 
         self._set_lift_transition_target(target_position)
@@ -697,17 +672,17 @@ class Cover(BaseCover, ZclPlatformEntity):
             self._clear_lift_transition()
             raise ZHAException(f"Failed to set cover position: {res[1]}")
 
-        if target_position != self.current_cover_position:
+        current_position = self.current_cover_position
+        if current_position is not None and target_position != current_position:
             self.async_update_state(
                 CoverState.CLOSING
-                if target_position < self.current_cover_position
+                if target_position < current_position
                 else CoverState.OPENING
             )
         self._start_lift_transition()
 
     async def async_set_cover_tilt_position(self, tilt_position: int) -> None:
         """Move the cover tilt to a specific position."""
-        assert self.current_cover_tilt_position is not None
         target_position = tilt_position
 
         self._set_tilt_transition_target(target_position)
@@ -718,10 +693,14 @@ class Cover(BaseCover, ZclPlatformEntity):
             self._clear_tilt_transition()
             raise ZHAException(f"Failed to set cover tilt position: {res[1]}")
 
-        if target_position != self.current_cover_tilt_position:
+        current_tilt_position = self.current_cover_tilt_position
+        if (
+            current_tilt_position is not None
+            and target_position != current_tilt_position
+        ):
             self.async_update_state(
                 CoverState.CLOSING
-                if target_position < self.current_cover_tilt_position
+                if target_position < current_tilt_position
                 else CoverState.OPENING
             )
         self._start_tilt_transition()
@@ -744,6 +723,18 @@ class Cover(BaseCover, ZclPlatformEntity):
         This is handled by async_stop_cover because there is no tilt specific command for Zigbee covers.
         """
         await self.async_stop_cover()
+
+    @staticmethod
+    def _zcl_percentage_to_ha_position(percentage: int | None) -> int | None:
+        """Convert a ZCL position percentage to the HA position range.
+
+        In HA None is unknown, 0 is closed, 100 is fully open.
+        In ZCL 0 is fully open, 100 is fully closed; a value above 100 means the
+        position is unknown (0xFF is the attribute's default).
+        """
+        if percentage is None or not 0 <= percentage <= 100:
+            return None
+        return 100 - percentage
 
     @staticmethod
     def _ha_position_to_zcl(position: int) -> int:
@@ -867,29 +858,13 @@ class Shade(BaseCover, ZclPlatformEntity):
 
     def on_add(self) -> None:
         """Run when entity is added."""
-        for event_type in (
-            AttributeReadEvent,
-            AttributeReportedEvent,
-            AttributeUpdatedEvent,
-            AttributeWrittenEvent,
-        ):
-            self._on_remove_callbacks.append(
-                self._on_off_cluster.on_event(
-                    event_type.event_type, self.handle_attribute_updated
-                )
-            )
+        self._listen_to_attribute_events(
+            self._on_off_cluster, self.handle_attribute_updated
+        )
         if self._level_cluster is not None:
-            for event_type in (
-                AttributeReadEvent,
-                AttributeReportedEvent,
-                AttributeUpdatedEvent,
-                AttributeWrittenEvent,
-            ):
-                self._on_remove_callbacks.append(
-                    self._level_cluster.on_event(
-                        event_type.event_type, self.handle_level_attribute_updated
-                    )
-                )
+            self._listen_to_attribute_events(
+                self._level_cluster, self.handle_level_attribute_updated
+            )
 
     @property
     def state(self) -> CoverEntityState:
@@ -932,25 +907,13 @@ class Shade(BaseCover, ZclPlatformEntity):
         """Return True if shade is closed."""
         return None if self._is_open is None else not self._is_open
 
-    def handle_attribute_updated(
-        self,
-        event: AttributeReadEvent
-        | AttributeReportedEvent
-        | AttributeUpdatedEvent
-        | AttributeWrittenEvent,
-    ) -> None:
+    def handle_attribute_updated(self, event: AttributeEvent) -> None:
         """Set open/closed state."""
         if event.attribute_id == OnOff.AttributeDefs.on_off.id:
             self._is_open = event.value
             self.maybe_emit_state_changed_event()
 
-    def handle_level_attribute_updated(
-        self,
-        event: AttributeReadEvent
-        | AttributeReportedEvent
-        | AttributeUpdatedEvent
-        | AttributeWrittenEvent,
-    ) -> None:
+    def handle_level_attribute_updated(self, event: AttributeEvent) -> None:
         """Set the reported position."""
         if event.attribute_id == LevelControl.AttributeDefs.current_level.id:
             self._position = self._zcl_level_to_ha_position(event.value)

@@ -421,6 +421,80 @@
         "kwargs": {}
       }
     ],
+    "event": [
+      {
+        "fallback_name": "Button",
+        "unique_id": "ab:cd:ef:12:89:f3:cd:e6-1-button_1",
+        "migrate_unique_ids": [],
+        "platform": "event",
+        "class_name": "ZhaEventButton",
+        "translation_key": "button",
+        "translation_placeholders": null,
+        "device_class": "button",
+        "state_class": null,
+        "entity_category": null,
+        "entity_registry_enabled_default": true,
+        "enabled": true,
+        "primary": false,
+        "extra_state_attribute_names": [],
+        "device_ieee": "ab:cd:ef:12:89:f3:cd:e6",
+        "endpoint_id": 1,
+        "available": true,
+        "child_device_id": "1",
+        "group_id": null,
+        "event_types": [
+          "single_press"
+        ]
+      },
+      {
+        "fallback_name": "Button",
+        "unique_id": "ab:cd:ef:12:89:f3:cd:e6-2-button_2",
+        "migrate_unique_ids": [],
+        "platform": "event",
+        "class_name": "ZhaEventButton",
+        "translation_key": "button",
+        "translation_placeholders": null,
+        "device_class": "button",
+        "state_class": null,
+        "entity_category": null,
+        "entity_registry_enabled_default": true,
+        "enabled": true,
+        "primary": false,
+        "extra_state_attribute_names": [],
+        "device_ieee": "ab:cd:ef:12:89:f3:cd:e6",
+        "endpoint_id": 2,
+        "available": true,
+        "child_device_id": "2",
+        "group_id": null,
+        "event_types": [
+          "single_press"
+        ]
+      },
+      {
+        "fallback_name": "Button",
+        "unique_id": "ab:cd:ef:12:89:f3:cd:e6-3-button_3",
+        "migrate_unique_ids": [],
+        "platform": "event",
+        "class_name": "ZhaEventButton",
+        "translation_key": "button",
+        "translation_placeholders": null,
+        "device_class": "button",
+        "state_class": null,
+        "entity_category": null,
+        "entity_registry_enabled_default": true,
+        "enabled": true,
+        "primary": false,
+        "extra_state_attribute_names": [],
+        "device_ieee": "ab:cd:ef:12:89:f3:cd:e6",
+        "endpoint_id": 3,
+        "available": true,
+        "child_device_id": "3",
+        "group_id": null,
+        "event_types": [
+          "single_press"
+        ]
+      }
+    ],
     "select": [
       {
         "fallback_name": null,
@@ -612,15 +686,13 @@
         "is_on": 0
       },
       {
-        "fallback_name": "Detach relay 1",
-        "unique_id": "ab:cd:ef:12:89:f3:cd:e6-1-relay_1_detached",
+        "fallback_name": "Network LED",
+        "unique_id": "ab:cd:ef:12:89:f3:cd:e6-1-network_led",
         "migrate_unique_ids": [],
         "platform": "switch",
         "class_name": "ConfigurableAttributeSwitch",
-        "translation_key": "detach_relay_id",
-        "translation_placeholders": {
-          "id": "1"
-        },
+        "translation_key": "network_led",
+        "translation_placeholders": null,
         "device_class": null,
         "state_class": null,
         "entity_category": "config",
@@ -632,6 +704,34 @@
         "endpoint_id": 1,
         "available": true,
         "child_device_id": null,
+        "group_id": null,
+        "is_on": false,
+        "inverted": false,
+        "attribute_name": "network_led",
+        "invert_attribute_name": null,
+        "force_inverted": false,
+        "off_value": 0,
+        "on_value": 1
+      },
+      {
+        "fallback_name": "Detach relay",
+        "unique_id": "ab:cd:ef:12:89:f3:cd:e6-1-relay_1_detached",
+        "migrate_unique_ids": [],
+        "platform": "switch",
+        "class_name": "ConfigurableAttributeSwitch",
+        "translation_key": "detach_relay",
+        "translation_placeholders": null,
+        "device_class": null,
+        "state_class": null,
+        "entity_category": "config",
+        "entity_registry_enabled_default": true,
+        "enabled": true,
+        "primary": false,
+        "extra_state_attribute_names": [],
+        "device_ieee": "ab:cd:ef:12:89:f3:cd:e6",
+        "endpoint_id": 1,
+        "available": true,
+        "child_device_id": "1",
         "group_id": null,
         "is_on": true,
         "inverted": false,
@@ -642,15 +742,13 @@
         "on_value": 1
       },
       {
-        "fallback_name": "Detach relay 2",
+        "fallback_name": "Detach relay",
         "unique_id": "ab:cd:ef:12:89:f3:cd:e6-1-relay_2_detached",
         "migrate_unique_ids": [],
         "platform": "switch",
         "class_name": "ConfigurableAttributeSwitch",
-        "translation_key": "detach_relay_id",
-        "translation_placeholders": {
-          "id": "2"
-        },
+        "translation_key": "detach_relay",
+        "translation_placeholders": null,
         "device_class": null,
         "state_class": null,
         "entity_category": "config",
@@ -661,7 +759,7 @@
         "device_ieee": "ab:cd:ef:12:89:f3:cd:e6",
         "endpoint_id": 1,
         "available": true,
-        "child_device_id": null,
+        "child_device_id": "2",
         "group_id": null,
         "is_on": true,
         "inverted": false,
@@ -672,15 +770,13 @@
         "on_value": 1
       },
       {
-        "fallback_name": "Detach relay 3",
+        "fallback_name": "Detach relay",
         "unique_id": "ab:cd:ef:12:89:f3:cd:e6-1-relay_3_detached",
         "migrate_unique_ids": [],
         "platform": "switch",
         "class_name": "ConfigurableAttributeSwitch",
-        "translation_key": "detach_relay_id",
-        "translation_placeholders": {
-          "id": "3"
-        },
+        "translation_key": "detach_relay",
+        "translation_placeholders": null,
         "device_class": null,
         "state_class": null,
         "entity_category": "config",
@@ -691,7 +787,7 @@
         "device_ieee": "ab:cd:ef:12:89:f3:cd:e6",
         "endpoint_id": 1,
         "available": true,
-        "child_device_id": null,
+        "child_device_id": "3",
         "group_id": null,
         "is_on": true,
         "inverted": false,

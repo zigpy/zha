@@ -19,17 +19,9 @@ PRESET_MODES_TO_NAME: Final[dict[int, str]] = {
     6: PRESET_MODE_SMART,
 }
 
-NAME_TO_PRESET_MODE = {v: k for k, v in PRESET_MODES_TO_NAME.items()}
-PRESET_MODES = list(NAME_TO_PRESET_MODE)
-
 DEFAULT_ON_PERCENTAGE: Final[int] = 50
 
-ATTR_PERCENTAGE: Final[str] = "percentage"
-ATTR_PERCENTAGE_STEP: Final[str] = "percentage_step"
-ATTR_OSCILLATING: Final[str] = "oscillating"
-ATTR_DIRECTION: Final[str] = "direction"
 ATTR_PRESET_MODE: Final[str] = "preset_mode"
-ATTR_PRESET_MODES: Final[str] = "preset_modes"
 
 SPEED_OFF: Final[str] = "off"
 SPEED_LOW: Final[str] = "low"

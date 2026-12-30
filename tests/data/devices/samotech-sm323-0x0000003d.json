@@ -7,8 +7,8 @@
   "friendly_manufacturer": "Samotech",
   "friendly_model": "SM323",
   "name": "Samotech SM323",
-  "quirk_applied": false,
-  "quirk_class": "zigpy.device.ZigbeeDevice",
+  "quirk_applied": true,
+  "quirk_class": "zhaquirks.samotech.dimmers:(Samotech / SM323)",
   "exposes_features": [],
   "manufacturer_code": 4107,
   "power_source": "Mains",
@@ -784,6 +784,34 @@
           "On",
           "Toggle",
           "PreviousValue"
+        ]
+      },
+      {
+        "fallback_name": "External switch type",
+        "unique_id": "ab:cd:ef:12:4c:3e:2b:00-1-external_switch_type",
+        "migrate_unique_ids": [],
+        "platform": "select",
+        "class_name": "ZCLEnumSelectEntity",
+        "translation_key": "external_switch_type",
+        "translation_placeholders": null,
+        "device_class": null,
+        "state_class": null,
+        "entity_category": "config",
+        "entity_registry_enabled_default": true,
+        "enabled": true,
+        "primary": false,
+        "extra_state_attribute_names": [],
+        "device_ieee": "ab:cd:ef:12:4c:3e:2b:00",
+        "endpoint_id": 1,
+        "available": true,
+        "child_device_id": null,
+        "group_id": null,
+        "current_option": null,
+        "enum": "ExternalSwitchType",
+        "options": [
+          "Push button",
+          "Normal on off",
+          "Three way"
         ]
       }
     ],

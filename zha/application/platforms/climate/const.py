@@ -7,26 +7,11 @@ from zigpy.zcl.clusters.hvac import (
     ControlSequenceOfOperation,
     FanMode,
     FanModeSequence,
-    RunningMode,
     SystemMode,
 )
 
-ATTR_SYS_MODE: Final[str] = "system_mode"
-ATTR_FAN_MODE: Final[str] = "fan_mode"
-ATTR_RUNNING_MODE: Final[str] = "running_mode"
-ATTR_SETPT_CHANGE_SRC: Final[str] = "setpoint_change_source"
-ATTR_SETPT_CHANGE_AMT: Final[str] = "setpoint_change_amount"
-ATTR_OCCUPANCY: Final[str] = "occupancy"
-ATTR_PI_COOLING_DEMAND: Final[str] = "pi_cooling_demand"
-ATTR_PI_HEATING_DEMAND: Final[str] = "pi_heating_demand"
 ATTR_OCCP_COOL_SETPT: Final[str] = "occupied_cooling_setpoint"
 ATTR_OCCP_HEAT_SETPT: Final[str] = "occupied_heating_setpoint"
-ATTR_UNOCCP_HEAT_SETPT: Final[str] = "unoccupied_heating_setpoint"
-ATTR_UNOCCP_COOL_SETPT: Final[str] = "unoccupied_cooling_setpoint"
-ATTR_HVAC_MODE: Final[str] = "hvac_mode"
-ATTR_TARGET_TEMP_HIGH: Final[str] = "target_temp_high"
-ATTR_TARGET_TEMP_LOW: Final[str] = "target_temp_low"
-ATTR_TEMPERATURE: Final[str] = "temperature"
 
 PRECISION_TENTHS: Final[float] = 0.1
 
@@ -37,17 +22,6 @@ FAN_AUTO = "auto"
 FAN_LOW = "low"
 FAN_MEDIUM = "medium"
 FAN_HIGH = "high"
-FAN_TOP = "top"
-FAN_MIDDLE = "middle"
-FAN_FOCUS = "focus"
-FAN_DIFFUSE = "diffuse"
-
-# Possible swing state
-SWING_ON = "on"
-SWING_OFF = "off"
-SWING_BOTH = "both"
-SWING_VERTICAL = "vertical"
-SWING_HORIZONTAL = "horizontal"
 
 
 class ClimateEntityFeature(IntFlag):
@@ -123,17 +97,6 @@ class FanState(StrEnum):
     DIFFUSE = "diffuse"
 
 
-class CurrentHVAC(StrEnum):
-    """Current HVAC state."""
-
-    OFF = "off"
-    HEAT = "heating"
-    COOL = "cooling"
-    DRY = "drying"
-    IDLE = "idle"
-    FAN = "fan"
-
-
 class HVACAction(StrEnum):
     """HVAC action for climate devices."""
 
@@ -173,12 +136,6 @@ ZCL_TO_FAN_MODE: dict[int, str] = {
     FanMode.Auto: FAN_AUTO,
     # FanMode.Smart (0x06) deliberately omitted — ZCL R8 s6.4.2.1.2 notes it
     # resolves to another mode based on occupancy; no direct HA equivalent.
-}
-
-RUNNING_MODE = {
-    RunningMode.Off: HVACMode.OFF,
-    RunningMode.Cool: HVACMode.COOL,
-    RunningMode.Heat: HVACMode.HEAT,
 }
 
 SEQ_OF_OPERATION = {
