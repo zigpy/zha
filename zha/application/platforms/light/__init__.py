@@ -13,13 +13,7 @@ import itertools
 import logging
 from typing import TYPE_CHECKING, Any
 
-from zigpy.zcl import (
-    AttributeReadEvent,
-    AttributeReportedEvent,
-    AttributeUpdatedEvent,
-    AttributeWrittenEvent,
-    ReportingConfig,
-)
+from zigpy.zcl import ReportingConfig
 from zigpy.zcl.clusters.general import Identify, LevelControl, OnOff
 from zigpy.zcl.clusters.lighting import Color, ColorCapabilities, Options
 from zigpy.zcl.foundation import Status
@@ -29,6 +23,7 @@ from zha.application.helpers import safe_read
 from zha.application.platforms import (
     DEFAULT_UPDATE_GROUP_FROM_CHILD_DELAY,
     AttrConfig,
+    AttributeEvent,
     BaseEntity,
     BaseEntityState,
     ClusterConfig,
@@ -463,6 +458,7 @@ class BaseSharedLight(BaseLight):
         self._transitioning_group: bool = False
         self._transition_listener: asyncio.TimerHandle | None = None
         self._transition_brightness_buffer: int | None = None
+        self._transition_on_off_buffer: bool | None = None
 
         self._internal_supported_color_modes: set[ColorMode] = set()
 
@@ -987,6 +983,7 @@ class BaseSharedLight(BaseLight):
         self._transitioning_individual = True
         self._transitioning_group = False
         self._transition_brightness_buffer = None
+        self._transition_on_off_buffer = None
         if isinstance(self, LightGroup):
             for platform_entity in self.group.get_platform_entities(Light.PLATFORM):
                 assert isinstance(platform_entity, Light)
@@ -1044,6 +1041,16 @@ class BaseSharedLight(BaseLight):
             else:
                 self._brightness = self._transition_brightness_buffer
             self._transition_brightness_buffer = None
+        if self._transition_on_off_buffer is not None:
+            self.debug(
+                "applying buffered onoff %s from transition",
+                self._transition_on_off_buffer,
+            )
+            self._state = self._transition_on_off_buffer
+            if self._state:
+                self._off_with_transition = False
+                self._off_brightness = None
+            self._transition_on_off_buffer = None
         self.maybe_emit_state_changed_event()
         if isinstance(self, LightGroup):
             for platform_entity in self.group.get_platform_entities(Light.PLATFORM):
@@ -1205,30 +1212,14 @@ class Light(BaseSharedLight, ZclPlatformEntity):
         """Run when entity is added."""
         super().on_add()
         assert self._on_off_cluster is not None
-        for event_type in (
-            AttributeReadEvent,
-            AttributeReportedEvent,
-            AttributeUpdatedEvent,
-            AttributeWrittenEvent,
-        ):
-            self._on_remove_callbacks.append(
-                self._on_off_cluster.on_event(
-                    event_type.event_type, self.handle_attribute_updated
-                )
-            )
+        self._listen_to_attribute_events(
+            self._on_off_cluster, self.handle_attribute_updated
+        )
 
         if self._level_cluster is not None:
-            for event_type in (
-                AttributeReadEvent,
-                AttributeReportedEvent,
-                AttributeUpdatedEvent,
-                AttributeWrittenEvent,
-            ):
-                self._on_remove_callbacks.append(
-                    self._level_cluster.on_event(
-                        event_type.event_type, self.handle_level_attribute_updated
-                    )
-                )
+            self._listen_to_attribute_events(
+                self._level_cluster, self.handle_level_attribute_updated
+            )
 
         self.start_polling()
 
@@ -1292,13 +1283,7 @@ class Light(BaseSharedLight, ZclPlatformEntity):
 
         self._effect_list = effect_list
 
-    def handle_level_attribute_updated(
-        self,
-        event: AttributeReadEvent
-        | AttributeReportedEvent
-        | AttributeUpdatedEvent
-        | AttributeWrittenEvent,
-    ) -> None:
+    def handle_level_attribute_updated(self, event: AttributeEvent) -> None:
         """Set the brightness of this light between 0..254.
 
         brightness level 255 is a special value instructing the device to come
@@ -1360,13 +1345,7 @@ class Light(BaseSharedLight, ZclPlatformEntity):
         self.debug("group transition completed - unsetting member transitioning flag")
         self._transitioning_group = False
 
-    def handle_attribute_updated(
-        self,
-        event: AttributeReadEvent
-        | AttributeReportedEvent
-        | AttributeUpdatedEvent
-        | AttributeWrittenEvent,
-    ) -> None:
+    def handle_attribute_updated(self, event: AttributeEvent) -> None:
         """Set the state."""
         if event.attribute_id != OnOff.AttributeDefs.on_off.id:
             return
@@ -1375,8 +1354,7 @@ class Light(BaseSharedLight, ZclPlatformEntity):
                 "received onoff %s while transitioning - buffering",
                 event.value,
             )
-            if not event.value:
-                self._transition_brightness_buffer = 0
+            self._transition_on_off_buffer = bool(event.value)
             return
         self._state = bool(event.value)
         if event.value:
@@ -1555,6 +1533,7 @@ class LightGroup(BaseSharedLight, GroupEntity):
         self._level_cluster = group.zigpy_group.endpoint[LevelControl.cluster_id]
         self._color_cluster = group.zigpy_group.endpoint[Color.cluster_id]
         self._identify_cluster = group.zigpy_group.endpoint[Identify.cluster_id]
+        self._members_changed_during_transition: bool = False
 
         self._debounced_member_refresh: Debouncer | None = Debouncer(
             self.group.gateway,
@@ -1580,7 +1559,6 @@ class LightGroup(BaseSharedLight, GroupEntity):
         )
 
         self._zha_config_enhanced_light_transition = False
-        self._GROUP_SUPPORTS_EXECUTE_IF_OFF: bool = True
 
         if light_options.group_members_assume_state:
             self._change_listener_debouncer.cooldown = (
@@ -1590,6 +1568,18 @@ class LightGroup(BaseSharedLight, GroupEntity):
             self._change_listener_debouncer.cooldown = (
                 DEFAULT_UPDATE_GROUP_FROM_CHILD_DELAY
             )
+
+        self._update_member_command_options()
+
+        self._color_mode = ColorMode.UNKNOWN
+        self._internal_supported_color_modes = {ColorMode.ONOFF}
+
+        self.update()
+
+    def _update_member_command_options(self) -> None:
+        """Derive the group command options that depend on the current members."""
+        self._DEFAULT_MIN_TRANSITION_TIME = type(self)._DEFAULT_MIN_TRANSITION_TIME
+        self._GROUP_SUPPORTS_EXECUTE_IF_OFF: bool = True
 
         for member in self.group.members:
             # Ensure we do not send group commands that violate the minimum transition
@@ -1614,11 +1604,6 @@ class LightGroup(BaseSharedLight, GroupEntity):
                 if Color.Options.Execute_if_off not in options:
                     self._GROUP_SUPPORTS_EXECUTE_IF_OFF = False
                     break
-
-        self._color_mode = ColorMode.UNKNOWN
-        self._internal_supported_color_modes = {ColorMode.ONOFF}
-
-        self.update()
 
     async def on_remove(self) -> None:
         """Cancel tasks this entity owns."""
@@ -1651,6 +1636,27 @@ class LightGroup(BaseSharedLight, GroupEntity):
             return
         if self._debounced_member_refresh:
             await self._debounced_member_refresh.async_call()
+
+    def on_members_changed(self) -> None:
+        """Recompute the state after members were added to or removed from the group.
+
+        Not during the group's own transition: its members' reports are not
+        applied until the transition ends, and recomputing the state now from
+        their pre-transition state would turn a group that is fading out back on
+        and drop the brightness it saved for the next turn on. The group refreshes
+        its members when the transition ends, and the members whose state changes
+        then update the group; see `_force_member_updates` for the case where none
+        does.
+
+        The command options that depend on the members are updated right away, so
+        the next command takes the new members into account.
+        """
+        self._update_member_command_options()
+
+        if self.is_transitioning:
+            self._members_changed_during_transition = True
+            return
+        super().on_members_changed()
 
     def update(self, _: Any = None) -> None:
         """Query all members and determine the light group state."""
@@ -1742,8 +1748,20 @@ class LightGroup(BaseSharedLight, GroupEntity):
 
     async def _force_member_updates(self) -> None:
         """Force the update of members to ensure the states are correct for bulbs that don't report their state."""
-        for platform_entity in self.group.get_platform_entities(Light.PLATFORM):
-            await platform_entity.async_update()
+        try:
+            for platform_entity in self.group.get_platform_entities(Light.PLATFORM):
+                await platform_entity.async_update()
+        finally:
+            if self._members_changed_during_transition and not self.is_transitioning:
+                self._members_changed_during_transition = False
+                # The refresh above only updates the group if a member's state
+                # changed. Members that assume the group state already had the one
+                # it set, so a member change during the transition is reflected
+                # here. Members that don't assume it change state when the
+                # transition took effect, which updates the group anyway, and a
+                # member whose poll failed still has its pre-transition state.
+                if self._zha_config_group_members_assume_state:
+                    self.update()
 
     def _make_members_assume_group_state(
         self,
