@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 from zigpy.zcl.clusters.general import Identify
 
 from zha.application import Platform
-from zha.application.helpers import write_attributes_safe
+from zha.application.helpers import raise_for_command_status, write_attributes_safe
 from zha.application.platforms import (
     BaseEntity,
     BaseEntityState,
@@ -124,7 +124,8 @@ class Button(BaseButton, ZclPlatformEntity):
         command = getattr(self._cluster, self._command_name)
         arguments = self.args or []
         kwargs = self.kwargs or {}
-        await command(*arguments, **kwargs)
+        result = await command(*arguments, **kwargs)
+        raise_for_command_status(result, f"send command {self._command_name}")
 
 
 @register_entity(Identify.cluster_id)

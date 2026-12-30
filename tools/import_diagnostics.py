@@ -493,7 +493,14 @@ async def main(paths: list[str]):
 
 
 if __name__ == "__main__":
-    import coloredlogs
+    import colorlog
 
-    coloredlogs.install(level="DEBUG")
+    handler = colorlog.StreamHandler()
+    handler.setFormatter(
+        colorlog.ColoredFormatter(
+            "%(asctime)s %(name)s %(log_color)s%(levelname)s%(reset)s %(message)s",
+            stream=handler.stream,  # no color codes when stderr is not a TTY
+        )
+    )
+    logging.basicConfig(level=logging.DEBUG, handlers=[handler])
     asyncio.run(main(sys.argv[1:]))

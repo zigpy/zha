@@ -8,7 +8,7 @@
   "friendly_model": "STARKVIND Air purifier",
   "name": "IKEA of Sweden STARKVIND Air purifier",
   "quirk_applied": true,
-  "quirk_class": "zhaquirks.ikea.starkvind:IkeaSTARKVIND",
+  "quirk_class": "zhaquirks.ikea.starkvind:(IKEA of Sweden / STARKVIND Air purifier)",
   "exposes_features": [],
   "manufacturer_code": 4476,
   "power_source": "Mains",
@@ -73,18 +73,6 @@
           "cluster_id": "0x0005",
           "endpoint_attribute": "scenes",
           "attributes": []
-        },
-        {
-          "cluster_id": "0x042a",
-          "endpoint_attribute": "pm25",
-          "attributes": [
-            {
-              "id": "0x0000",
-              "name": "measured_value",
-              "zcl_type": "single",
-              "value": 16
-            }
-          ]
         },
         {
           "cluster_id": "0xfc57",
@@ -169,6 +157,11 @@
           "cluster_id": "0x0400",
           "endpoint_attribute": "illuminance",
           "attributes": []
+        },
+        {
+          "cluster_id": "0x042a",
+          "endpoint_attribute": "pm25",
+          "attributes": []
         }
       ]
     },
@@ -238,11 +231,11 @@
   "zha_lib_entities": {
     "binary_sensor": [
       {
-        "fallback_name": null,
+        "fallback_name": "Replace filter",
         "unique_id": "0c:43:14:ff:fe:73:07:e2-1-64637-replace_filter",
         "migrate_unique_ids": [],
         "platform": "binary_sensor",
-        "class_name": "ReplaceFilter",
+        "class_name": "BinarySensor",
         "translation_key": "replace_filter",
         "translation_placeholders": null,
         "device_class": "problem",
@@ -255,6 +248,7 @@
         "device_ieee": "0c:43:14:ff:fe:73:07:e2",
         "endpoint_id": 1,
         "available": true,
+        "child_device_id": null,
         "group_id": null,
         "is_on": false,
         "attribute_name": "replace_filter"
@@ -279,6 +273,7 @@
         "device_ieee": "0c:43:14:ff:fe:73:07:e2",
         "endpoint_id": 1,
         "available": true,
+        "child_device_id": null,
         "group_id": null,
         "command": "identify",
         "args": [
@@ -306,6 +301,7 @@
         "device_ieee": "0c:43:14:ff:fe:73:07:e2",
         "endpoint_id": 1,
         "available": true,
+        "child_device_id": null,
         "group_id": null,
         "preset_mode": null,
         "percentage": 20,
@@ -332,11 +328,11 @@
     ],
     "number": [
       {
-        "fallback_name": null,
+        "fallback_name": "Filter life time",
         "unique_id": "0c:43:14:ff:fe:73:07:e2-1-64637-filter_life_time",
         "migrate_unique_ids": [],
         "platform": "number",
-        "class_name": "FilterLifeTime",
+        "class_name": "NumberConfigurationEntity",
         "translation_key": "filter_life_time",
         "translation_placeholders": null,
         "device_class": null,
@@ -349,6 +345,7 @@
         "device_ieee": "0c:43:14:ff:fe:73:07:e2",
         "endpoint_id": 1,
         "available": true,
+        "child_device_id": null,
         "group_id": null,
         "native_value": 259200,
         "mode": "auto",
@@ -377,6 +374,7 @@
         "device_ieee": "0c:43:14:ff:fe:73:07:e2",
         "endpoint_id": null,
         "available": true,
+        "child_device_id": null,
         "group_id": null,
         "native_value": null,
         "suggested_display_precision": null,
@@ -400,17 +398,18 @@
         "device_ieee": "0c:43:14:ff:fe:73:07:e2",
         "endpoint_id": null,
         "available": true,
+        "child_device_id": null,
         "group_id": null,
         "native_value": null,
         "suggested_display_precision": null,
         "unit": "dBm"
       },
       {
-        "fallback_name": null,
+        "fallback_name": "PM2.5",
         "unique_id": "0c:43:14:ff:fe:73:07:e2-1-1066",
         "migrate_unique_ids": [],
         "platform": "sensor",
-        "class_name": "PM25",
+        "class_name": "Sensor",
         "translation_key": null,
         "translation_placeholders": null,
         "device_class": "pm25",
@@ -423,17 +422,18 @@
         "device_ieee": "0c:43:14:ff:fe:73:07:e2",
         "endpoint_id": 1,
         "available": true,
+        "child_device_id": null,
         "group_id": null,
         "native_value": 16,
         "suggested_display_precision": null,
         "unit": "\u03bcg/m\u00b3"
       },
       {
-        "fallback_name": null,
+        "fallback_name": "Device run time",
         "unique_id": "0c:43:14:ff:fe:73:07:e2-1-64637-device_run_time",
         "migrate_unique_ids": [],
         "platform": "sensor",
-        "class_name": "IkeaDeviceRunTime",
+        "class_name": "Sensor",
         "translation_key": "device_run_time",
         "translation_placeholders": null,
         "device_class": "duration",
@@ -446,17 +446,18 @@
         "device_ieee": "0c:43:14:ff:fe:73:07:e2",
         "endpoint_id": 1,
         "available": true,
+        "child_device_id": null,
         "group_id": null,
         "native_value": 118729,
         "suggested_display_precision": null,
         "unit": "min"
       },
       {
-        "fallback_name": null,
+        "fallback_name": "Filter run time",
         "unique_id": "0c:43:14:ff:fe:73:07:e2-1-64637-filter_run_time",
         "migrate_unique_ids": [],
         "platform": "sensor",
-        "class_name": "IkeaFilterRunTime",
+        "class_name": "Sensor",
         "translation_key": "filter_run_time",
         "translation_placeholders": null,
         "device_class": "duration",
@@ -469,6 +470,7 @@
         "device_ieee": "0c:43:14:ff:fe:73:07:e2",
         "endpoint_id": 1,
         "available": true,
+        "child_device_id": null,
         "group_id": null,
         "native_value": 118729,
         "suggested_display_precision": null,
@@ -477,11 +479,11 @@
     ],
     "switch": [
       {
-        "fallback_name": null,
+        "fallback_name": "Child lock",
         "unique_id": "0c:43:14:ff:fe:73:07:e2-1-64637-child_lock",
         "migrate_unique_ids": [],
         "platform": "switch",
-        "class_name": "ChildLock",
+        "class_name": "ConfigurableAttributeSwitch",
         "translation_key": "child_lock",
         "translation_placeholders": null,
         "device_class": null,
@@ -494,6 +496,7 @@
         "device_ieee": "0c:43:14:ff:fe:73:07:e2",
         "endpoint_id": 1,
         "available": true,
+        "child_device_id": null,
         "group_id": null,
         "is_on": false,
         "inverted": false,
@@ -504,11 +507,11 @@
         "on_value": 1
       },
       {
-        "fallback_name": null,
+        "fallback_name": "Disable LED",
         "unique_id": "0c:43:14:ff:fe:73:07:e2-1-64637-disable_led",
         "migrate_unique_ids": [],
         "platform": "switch",
-        "class_name": "DisableLed",
+        "class_name": "ConfigurableAttributeSwitch",
         "translation_key": "disable_led",
         "translation_placeholders": null,
         "device_class": null,
@@ -521,6 +524,7 @@
         "device_ieee": "0c:43:14:ff:fe:73:07:e2",
         "endpoint_id": 1,
         "available": true,
+        "child_device_id": null,
         "group_id": null,
         "is_on": false,
         "inverted": false,
@@ -550,6 +554,7 @@
         "device_ieee": "0c:43:14:ff:fe:73:07:e2",
         "endpoint_id": 1,
         "available": true,
+        "child_device_id": null,
         "group_id": null,
         "installed_version": "0x00011001",
         "in_progress": false,
@@ -562,6 +567,7 @@
       }
     ]
   },
+  "child_devices": [],
   "neighbors": [],
   "routes": []
 }

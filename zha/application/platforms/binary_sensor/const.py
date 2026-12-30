@@ -15,4 +15,5 @@ IAS_ZONE_CLASS_MAPPING = {
     IasZone.ZoneType.Water_Sensor: BinarySensorDeviceClass.MOISTURE,
     IasZone.ZoneType.Carbon_Monoxide_Sensor: BinarySensorDeviceClass.CO,
     IasZone.ZoneType.Vibration_Movement_Sensor: BinarySensorDeviceClass.VIBRATION,
+    IasZone.ZoneType.Glass_Break_Sensor: BinarySensorDeviceClass.GLASS_BREAK,
 }

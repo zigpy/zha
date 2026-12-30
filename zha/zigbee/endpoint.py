@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import functools
 import logging
 from typing import TYPE_CHECKING, Any, Final
 
@@ -78,11 +77,10 @@ class Endpoint:
 
     def __init__(self, zigpy_endpoint: ZigpyEndpoint, device: Device) -> None:
         """Initialize instance."""
-        assert zigpy_endpoint is not None
-        assert device is not None
-        self._zigpy_endpoint: ZigpyEndpoint = zigpy_endpoint
-        self._device: Device = device
-        self._unique_id: str = f"{device.unique_id}-{zigpy_endpoint.endpoint_id}"
+        self.device = device
+        self.zigpy_endpoint = zigpy_endpoint
+        self.id: int = zigpy_endpoint.endpoint_id
+        self.unique_id: str = f"{device.unique_id}-{zigpy_endpoint.endpoint_id}"
         self._forwarders: list[_ClusterEventForwarder] = []
 
     def on_remove(self) -> None:
@@ -91,45 +89,25 @@ class Endpoint:
             forwarder.remove()
         self._forwarders.clear()
 
-    @functools.cached_property
-    def device(self) -> Device:
-        """Return the device this endpoint belongs to."""
-        return self._device
-
-    @functools.cached_property
-    def zigpy_endpoint(self) -> ZigpyEndpoint:
-        """Return endpoint of zigpy device."""
-        return self._zigpy_endpoint
-
-    @functools.cached_property
-    def id(self) -> int:
-        """Return endpoint id."""
-        return self._zigpy_endpoint.endpoint_id
-
-    @functools.cached_property
-    def unique_id(self) -> str:
-        """Return the unique id for this endpoint."""
-        return self._unique_id
-
     @property
     def zigbee_signature(self) -> tuple[int, dict[str, Any]]:
-        """Get the zigbee signature for the endpoint this pool represents."""
+        """Get the zigbee signature for this endpoint."""
         return (
             self.id,
             {
-                ATTR_PROFILE_ID: f"0x{self._zigpy_endpoint.profile_id:04x}"
-                if self._zigpy_endpoint.profile_id is not None
+                ATTR_PROFILE_ID: f"0x{self.zigpy_endpoint.profile_id:04x}"
+                if self.zigpy_endpoint.profile_id is not None
                 else "",
-                ATTR_DEVICE_TYPE: f"0x{self._zigpy_endpoint.device_type:04x}"
-                if self._zigpy_endpoint.device_type is not None
+                ATTR_DEVICE_TYPE: f"0x{self.zigpy_endpoint.device_type:04x}"
+                if self.zigpy_endpoint.device_type is not None
                 else "",
                 ATTR_IN_CLUSTERS: [
                     f"0x{cluster_id:04x}"
-                    for cluster_id in sorted(self._zigpy_endpoint.in_clusters)
+                    for cluster_id in sorted(self.zigpy_endpoint.in_clusters)
                 ],
                 ATTR_OUT_CLUSTERS: [
                     f"0x{cluster_id:04x}"
-                    for cluster_id in sorted(self._zigpy_endpoint.out_clusters)
+                    for cluster_id in sorted(self.zigpy_endpoint.out_clusters)
                 ],
             },
         )
@@ -143,7 +121,7 @@ class Endpoint:
 
     def _attach_legacy_event_forwarders(self) -> None:
         """Attach legacy quirk-event forwarders to every server and client cluster."""
-        profile_id = self._zigpy_endpoint.profile_id
+        profile_id = self.zigpy_endpoint.profile_id
         if profile_id is None:
             _LOGGER.debug("Skipping endpoint, profile is None")
             return
@@ -154,8 +132,8 @@ class Endpoint:
             return
 
         for cluster in (
-            *self._zigpy_endpoint.in_clusters.values(),
-            *self._zigpy_endpoint.out_clusters.values(),
+            *self.zigpy_endpoint.in_clusters.values(),
+            *self.zigpy_endpoint.out_clusters.values(),
         ):
             self._forwarders.append(_ClusterEventForwarder(cluster, self))
 

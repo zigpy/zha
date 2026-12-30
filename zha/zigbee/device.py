@@ -6,17 +6,21 @@ from __future__ import annotations
 
 import asyncio
 from collections import defaultdict
-from collections.abc import Callable, Collection, Iterable, Iterator
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 import contextlib
 import copy
 import dataclasses
 from dataclasses import dataclass
+from datetime import datetime
 from enum import Enum
-from functools import cached_property
+from functools import cached_property, partial
 import logging
+import random
 import time
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final
 
+from zigpy.datastructures import ReschedulableTimeout
 from zigpy.device import (
     BaseDevice as ZigpyBaseDevice,
     GreenPowerDevice as ZigpyGreenPowerDevice,
@@ -93,6 +97,14 @@ from zha.quirks import (
     QuirkRegistryEntry,
     ReplacingZigpyDeviceFactory,
 )
+from zha.zigbee.child_device import (
+    OUTPUT_PLATFORMS,
+    ChildDevice,
+    apply_explicit_child_devices,
+    assign_endpoint_child_devices,
+    compute_output_child_devices,
+    is_child_device_allowlisted,
+)
 from zha.zigbee.cluster_config import (
     aggregate_cluster_configs,
     configure_cluster_configs,
@@ -104,7 +116,10 @@ if TYPE_CHECKING:
     from zha.application.gateway import Gateway
 
 _LOGGER = logging.getLogger(__name__)
+# Pings sent to a device whose last message aged out before it is marked unavailable
 _CHECKIN_GRACE_PERIODS = 2
+# Seconds between those pings, and between the checks waiting for startup polling
+_CHECKIN_INTERVAL = (30, 45)
 DIAGNOSTICS_JSON_VERSION = 3
 
 
@@ -328,6 +343,7 @@ class ExtendedDeviceInfo(DeviceInfo):
     neighbors: list[NeighborInfo]
     routes: list[RouteInfo]
     endpoint_names: list[EndpointNameInfo]
+    child_devices: list[ChildDevice] = dataclasses.field(default_factory=list)
 
 
 class BaseDevice[ZigpyDeviceT: ZigpyBaseDevice](LogMixin, EventBase):
@@ -365,13 +381,14 @@ class BaseDevice[ZigpyDeviceT: ZigpyBaseDevice](LogMixin, EventBase):
         # the same pending list and register the same entity objects twice.
         self._entity_lifecycle_lock = asyncio.Lock()
         self._primary_entity: PlatformEntity | None = None
+        self._child_devices: dict[str, ChildDevice] = {}
+        self._child_device_primary_entities: dict[str, PlatformEntity] = {}
         # All entities discovered for this device, including ones removed by a quirk.
         # Used for aggregating cluster configs so binding/reporting matches the
         # legacy claim-during-discovery flow (which configured handlers even when
         # the visible entity was filtered out later).
         self._discovered_entities: list[PlatformEntity] = []
         self._initialized: bool = False
-        self.semaphore: asyncio.Semaphore = asyncio.Semaphore(3)
         self._on_remove_callbacks: list[Callable[[], None]] = []
 
         self._available: bool = False
@@ -383,17 +400,21 @@ class BaseDevice[ZigpyDeviceT: ZigpyBaseDevice](LogMixin, EventBase):
     def _init_from_zigpy_device(self, zigpy_device: ZigpyDeviceT) -> None:
         """(Re-)initialize device state from a zigpy device.
 
-        Sets up the zigpy device reference, quirk metadata, cluster handlers,
-        and endpoints.  Called from ``__init__`` and after a successful
+        Sets up the zigpy device reference, quirk metadata, and endpoints.
+        Called from ``__init__`` and after a successful
         re-interview where zigpy swaps the underlying device object.
         """
         # Clear collections that will be rebuilt below.  During __init__ these
         # are already empty; after a re-interview on_remove() has cleaned up
-        # the old handlers/entities but the lists themselves still hold stale
+        # the old entities but the lists themselves still hold stale
         # references.
         self._on_remove_callbacks.clear()
         self._pending_entities.clear()
         self._discovered_entities.clear()
+        self._child_devices.clear()
+        self._child_device_primary_entities.clear()
+        # The update entity whose changes `async_initialize` listens to
+        self._firmware_update_entity: PlatformEntity | None = None
 
         self._zigpy_device: ZigpyDeviceT = zigpy_device
 
@@ -512,6 +533,18 @@ class BaseDevice[ZigpyDeviceT: ZigpyBaseDevice](LogMixin, EventBase):
     ) -> dict[tuple[str, str], dict[str, str]]:
         """Device automation triggers contributed by a quirk."""
         return {}
+
+    def _quirk_child_devices(self) -> Sequence[ChildDevice] | None:
+        """Child devices defined by a quirk, `None` if the quirk defines none.
+
+        Quirk defined child devices replace the automatic split of allowlisted devices.
+        An empty sequence disables child devices for the device.
+        """
+        return None
+
+    def _is_child_device_allowlisted(self) -> bool:
+        """Whether the device's output endpoints are split into child devices."""
+        return False
 
     def _is_entity_removed_by_quirk(self, entity: PlatformEntity) -> bool:
         """Whether a quirk hides this default entity (declarative quirks override)."""
@@ -677,8 +710,20 @@ class BaseDevice[ZigpyDeviceT: ZigpyBaseDevice](LogMixin, EventBase):
 
     @property
     def primary_entity(self) -> PlatformEntity | None:
-        """Return the primary entity of the device, if any."""
+        """Return the primary entity of the main device, if any."""
         return self._primary_entity
+
+    @property
+    def child_devices(self) -> Mapping[str, ChildDevice]:
+        """Return the child devices holding at least one entity, by id."""
+        return MappingProxyType(self._child_devices)
+
+    def is_primary_entity(self, entity: PlatformEntity) -> bool:
+        """Return whether the entity is elected primary on its (child) device."""
+        if entity.child_device is None:
+            return entity is self._primary_entity
+
+        return self._child_device_primary_entities.get(entity.child_device.id) is entity
 
     def get_platform_entity(self, platform: Platform, unique_id: str) -> PlatformEntity:
         """Get a platform entity by unique id."""
@@ -690,7 +735,8 @@ class BaseDevice[ZigpyDeviceT: ZigpyBaseDevice](LogMixin, EventBase):
     def get_entity(
         self,
         platform: Platform,
-        endpoint_id: int | None = None,
+        # `None` is the endpoint of Green Power devices using SrcID addressing
+        endpoint_id: int | None | UndefinedType = UNDEFINED,
         cluster_id: int | None = None,
         *,
         pick_first: bool = False,
@@ -704,10 +750,10 @@ class BaseDevice[ZigpyDeviceT: ZigpyBaseDevice](LogMixin, EventBase):
         for entity in self._platform_entities.values():
             if platform != entity.PLATFORM:
                 continue
-            if endpoint_id is not None or cluster_id is not None:
+            if endpoint_id is not UNDEFINED or cluster_id is not None:
                 if not isinstance(entity, ZclPlatformEntity):
                     continue
-                if endpoint_id is not None and entity.endpoint.id != endpoint_id:
+                if endpoint_id is not UNDEFINED and entity.endpoint.id != endpoint_id:
                     continue
                 if cluster_id is not None and entity.cluster.cluster_id != cluster_id:
                     continue
@@ -739,28 +785,35 @@ class BaseDevice[ZigpyDeviceT: ZigpyBaseDevice](LogMixin, EventBase):
     async def _check_available(self, *_: Any) -> None:
         raise NotImplementedError
 
+    def stop_availability_check(self) -> None:
+        """Stop checking the device's availability."""
+
     def update_available(self, available: bool) -> None:
         """Update device availability and signal entities."""
         self._update_available(available, was_available=self.available)
 
     def _update_available(self, available: bool, *, was_available: bool) -> None:
         """Update device availability, comparing against `was_available`."""
+        self.available = available
+        # Compare the resulting availability, which also requires the device to be on
+        # the network: a device that left stays unavailable even when it was seen
+        # recently, so it must not be re-initialized
+        is_available = self.available
+        availability_changed = was_available ^ is_available
         self.debug(
             (
                 "Update device availability -  device available: %s - new availability:"
                 " %s - changed: %s"
             ),
             was_available,
-            available,
-            was_available ^ available,
+            is_available,
+            availability_changed,
         )
-        availability_changed = was_available ^ available
-        self.available = available
-        if availability_changed and available:
-            # reinit cluster handlers then signal entities
+        if availability_changed and is_available:
+            # reinit entities, then signal them
             self.debug(
                 "Device availability changed and device became available,"
-                " reinitializing cluster handlers"
+                " reinitializing its entities"
             )
             self._gateway.async_create_task(
                 self._async_became_available(),
@@ -768,7 +821,7 @@ class BaseDevice[ZigpyDeviceT: ZigpyBaseDevice](LogMixin, EventBase):
                 eager_start=True,
             )
             return
-        if availability_changed and not available:
+        if availability_changed and not is_available:
             self.debug("Device availability changed and device became unavailable")
             for entity in self.platform_entities.values():
                 entity.maybe_emit_state_changed_event()
@@ -881,10 +934,17 @@ class BaseDevice[ZigpyDeviceT: ZigpyBaseDevice](LogMixin, EventBase):
             # Apply any metadata changes from quirks v2
             self._apply_entity_metadata_changes(entity)
 
+            # A copy of a live entity stays inactive, it only contributes its cluster
+            # configs via `_discovered_entities`: its `on_add()` would attach a second
+            # set of cluster listeners, duplicating every event until
+            # `_add_pending_entities` drops it
+            if (entity.PLATFORM, entity.unique_id) in self._platform_entities:
+                continue
+
             entity.on_add()
             self._pending_entities.append(entity)
 
-    def _add_entity(self, entity: PlatformEntity, *, emit_event: bool = True) -> None:
+    def _add_entity(self, entity: PlatformEntity) -> None:
         """Add an entity to the device."""
         key = (entity.PLATFORM, entity.unique_id)
 
@@ -897,15 +957,6 @@ class BaseDevice[ZigpyDeviceT: ZigpyBaseDevice](LogMixin, EventBase):
 
         # `entity.on_add()` is assumed to have been called already
         self._platform_entities[key] = entity
-
-        if emit_event:
-            self.emit(
-                DeviceEntityAddedEvent.event_type,
-                DeviceEntityAddedEvent(
-                    platform=entity.PLATFORM,
-                    unique_id=entity.unique_id,
-                ),
-            )
 
     async def _remove_entity(
         self,
@@ -927,10 +978,17 @@ class BaseDevice[ZigpyDeviceT: ZigpyBaseDevice](LogMixin, EventBase):
             # rediscovers the same unique_id would skip the replacement and
             # leave the stale entity shadowing it indefinitely.
             del self._platform_entities[key]
+            # No re-election here: every live-removal caller runs the election (and
+            # the child device assignment) right after via `_add_pending_entities`
             if entity is self._primary_entity:
-                # No re-election here: every live-removal caller runs the
-                # election right after via `_add_pending_entities`
                 self._primary_entity = None
+            self._child_device_primary_entities = {
+                child_device_id: primary_entity
+                for child_device_id, primary_entity in (
+                    self._child_device_primary_entities.items()
+                )
+                if primary_entity is not entity
+            }
             if emit_event:
                 self.emit(
                     DeviceEntityRemovedEvent.event_type,
@@ -969,12 +1027,25 @@ class BaseDevice[ZigpyDeviceT: ZigpyBaseDevice](LogMixin, EventBase):
 
         self._pending_entities.clear()
 
-        # Compute a new primary entity
-        self._compute_primary_entity(all_entities.values())
+        # Assign the entities to child devices, then compute the new primary entities
+        self._compute_child_devices(list(all_entities.values()))
+        self._compute_primary_entities(list(all_entities.values()))
 
         # Finally, add the new entities
         for entity in new_entities.values():
-            self._add_entity(entity, emit_event=emit_event)
+            self._add_entity(entity)
+
+        # Consumers read the state of an added entity right away. It can depend on
+        # another new entity (the selects of a siren read it), so add all of them first.
+        if emit_event:
+            for entity in new_entities.values():
+                self.emit(
+                    DeviceEntityAddedEvent.event_type,
+                    DeviceEntityAddedEvent(
+                        platform=entity.PLATFORM,
+                        unique_id=entity.unique_id,
+                    ),
+                )
 
         # New entities have no listener yet (consumers capture their initial state when
         # the add event registers them), so silence their changes
@@ -982,7 +1053,8 @@ class BaseDevice[ZigpyDeviceT: ZigpyBaseDevice](LogMixin, EventBase):
             for entity in new_entities.values():
                 entity.maybe_emit_state_changed_event()
 
-        # `_compute_primary_entity` above can flip `primary` on an existing entity, and
+        # `_compute_primary_entities` and `_compute_child_devices` above can change the
+        # primary state and child device of an existing entity, and
         # the caller may have recomputed their capabilities beforehand; emit so those
         # changes reach consumers.
         for key, entity in all_entities.items():
@@ -1013,7 +1085,7 @@ class BaseDevice[ZigpyDeviceT: ZigpyBaseDevice](LogMixin, EventBase):
             await self._add_pending_entities()
 
     async def async_initialize(self, from_cache: bool = False) -> None:
-        """Initialize cluster handlers."""
+        """Discover the entities and read the initial state of their clusters."""
         self.debug("started initialization")
 
         async with self._entity_lifecycle_lock:
@@ -1037,6 +1109,13 @@ class BaseDevice[ZigpyDeviceT: ZigpyBaseDevice](LogMixin, EventBase):
             assert isinstance(entity, BaseFirmwareUpdateEntity)
             self._firmware_version = entity.installed_version
 
+            # A re-initialization (e.g. when the device becomes available again)
+            # keeps the entity, which then already has the listener
+            if entity is self._firmware_update_entity:
+                break
+
+            self._firmware_update_entity = entity
+
             def entity_update_listener(event: EntityStateChangedEvent) -> None:
                 """Listen to firmware update entity changes."""
                 entity = self.get_platform_entity(
@@ -1056,7 +1135,7 @@ class BaseDevice[ZigpyDeviceT: ZigpyBaseDevice](LogMixin, EventBase):
         self.debug("completed initialization")
 
     async def async_teardown(self, *, emit_entity_events: bool) -> None:
-        """Tear down handlers, entities, and endpoints.
+        """Tear down the entities and endpoints.
 
         Args:
             emit_entity_events: When True, emit ``DeviceEntityRemovedEvent``
@@ -1113,10 +1192,84 @@ class BaseDevice[ZigpyDeviceT: ZigpyBaseDevice](LogMixin, EventBase):
         args = (self.nwk, self.model) + args
         _LOGGER.log(level, msg, *args, **kwargs)
 
-    def _compute_primary_entity(self, entities: Collection[PlatformEntity]) -> None:
-        """Compute the primary entity from a given set of entities."""
-        self._primary_entity = None
+    def _compute_child_devices(self, entities: Sequence[PlatformEntity]) -> None:
+        """Assign the entities to the child devices of the device."""
+        child_devices: Sequence[ChildDevice]
+        assignments: dict[PlatformEntity, ChildDevice]
 
+        if self.is_coordinator:
+            # The coordinator's entities describe the network, not parts of a device
+            self._child_devices = {}
+            return
+
+        # Virtual entities are internal helpers that consumers don't expose, so they
+        # stay on the main device and don't keep a child device alive
+        for entity in entities:
+            if entity.PLATFORM is Platform.VIRTUAL:
+                entity.child_device = None
+
+        entities = [
+            entity for entity in entities if entity.PLATFORM is not Platform.VIRTUAL
+        ]
+
+        if (quirk_child_devices := self._quirk_child_devices()) is not None:
+            child_devices = quirk_child_devices
+            assignments = assign_endpoint_child_devices(child_devices, entities)
+        elif self._is_child_device_allowlisted():
+            child_devices, assignments = compute_output_child_devices(entities)
+        else:
+            child_devices, assignments = (), {}
+
+        assignments = apply_explicit_child_devices(child_devices, assignments, entities)
+
+        for entity in entities:
+            entity.child_device = assignments.get(entity)
+
+        used_child_device_ids = {
+            child_device.id for child_device in assignments.values()
+        }
+        self._child_devices = {
+            child_device.id: child_device
+            for child_device in child_devices
+            if child_device.id in used_child_device_ids
+        }
+
+    def _compute_primary_entities(self, entities: Sequence[PlatformEntity]) -> None:
+        """Elect the primary entity of the main device and of each child device."""
+        entities_by_child_device: defaultdict[str | None, list[PlatformEntity]] = (
+            defaultdict(list)
+        )
+        for entity in entities:
+            child_device_id = (
+                entity.child_device.id if entity.child_device is not None else None
+            )
+            entities_by_child_device[child_device_id].append(entity)
+
+        main_entities = entities_by_child_device.pop(None, [])
+
+        if entities_by_child_device:
+            # With child devices, the main feature of the device is split over them.
+            # Electing a leftover entity (e.g. a meter) of the main device would take
+            # its name, so only an output entity can still be its primary entity.
+            main_entities = [
+                entity
+                for entity in main_entities
+                if entity._attr_primary or entity.PLATFORM in OUTPUT_PLATFORMS
+            ]
+
+        self._primary_entity = self._elect_primary_entity(main_entities)
+        self._child_device_primary_entities = {}
+        for child_device_id, child_device_entities in entities_by_child_device.items():
+            assert child_device_id is not None
+            primary_entity = self._elect_primary_entity(child_device_entities)
+
+            if primary_entity is not None:
+                self._child_device_primary_entities[child_device_id] = primary_entity
+
+    def _elect_primary_entity(
+        self, entities: Collection[PlatformEntity]
+    ) -> PlatformEntity | None:
+        """Elect the primary entity from a given set of entities."""
         # First, check if any entity is explicitly primary
         explicitly_primary = [entity for entity in entities if entity._attr_primary]
 
@@ -1125,11 +1278,16 @@ class BaseDevice[ZigpyDeviceT: ZigpyBaseDevice](LogMixin, EventBase):
                 "Device has a single explicitly primary entity,"
                 " not performing weight matching"
             )
-            self._primary_entity = explicitly_primary[0]
-            return
+            return explicitly_primary[0]
 
-        # It should not be possible for there to be more than one
-        assert not explicitly_primary
+        if explicitly_primary:
+            # Quirks prevent this, but e.g. entity metadata changes can still move
+            # several explicitly primary entities onto the same (child) device
+            self.warning(
+                "Multiple explicitly primary entities %s, no primary entity",
+                explicitly_primary,
+            )
+            return None
 
         # For weight matching, only consider entities with a non-zero primary weight
         # which are not explicitly marked as not primary. Entities disabled at runtime
@@ -1142,19 +1300,19 @@ class BaseDevice[ZigpyDeviceT: ZigpyBaseDevice](LogMixin, EventBase):
         candidates.sort(reverse=True, key=lambda e: e.primary_weight)
 
         if not candidates:
-            return
+            return None
 
         winner = candidates[0]
         others = candidates[1:]
 
         # We have a clear winner
         if not others or winner.primary_weight > others[0].primary_weight:
-            self._primary_entity = winner
-            return
+            return winner
 
         self.debug(
             "Primary entity tie between %s and %s, no primary entity", winner, others[0]
         )
+        return None
 
 
 class ZigbeeDevice(BaseDevice[ZigpyDevice]):
@@ -1194,6 +1352,36 @@ class ZigbeeDevice(BaseDevice[ZigpyDevice]):
             ep = Endpoint.new(endpoint, self)
             self._endpoints[endpoint.endpoint_id] = ep
             self._on_remove_callbacks.append(ep.on_remove)
+
+        # Availability follows the device's messages: zigpy emits
+        # `device_last_seen_updated` for every frame received from the device, which
+        # pushes the availability check out to when that frame ages out
+        self._availability_timeout = ReschedulableTimeout(self._availability_check_due)
+        self._availability_check_task: asyncio.Task | None = None
+        self._availability_check_stopped = False
+        self._checkins_missed_count = 0
+        zigpy_device.add_listener(self)
+        self._on_remove_callbacks.append(partial(zigpy_device.remove_listener, self))
+        self._on_remove_callbacks.append(self.stop_availability_check)
+
+        # Check the device from now on, also when its configuration or initialization
+        # fails. Without a running event loop, `async_initialize` schedules it
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            pass
+        else:
+            self._schedule_availability_check()
+
+    def _is_child_device_allowlisted(self) -> bool:
+        """Whether the device's output endpoints are split into child devices.
+
+        Matches the manufacturer and model the device reports, as a quirk can give the
+        device a friendly name.
+        """
+        return is_child_device_allowlisted(
+            self._zigpy_device.manufacturer or "", self._zigpy_device.model or ""
+        )
 
     def _resolve_manufacturer(self) -> str:
         """Resolve the manufacturer name (declarative quirks override this)."""
@@ -1334,10 +1522,103 @@ class ZigbeeDevice(BaseDevice[ZigpyDevice]):
         """Return the device signature reported in the device info."""
         return self.zigbee_signature
 
-    async def _check_available(self, *_: Any) -> None:
-        # don't flip the availability state of the coordinator
-        if self.is_active_coordinator:
+    async def async_initialize(self, from_cache: bool = False) -> None:
+        """Initialize the device and schedule its availability check."""
+        # Before the initialization, which can fail, so the device is still checked
+        self._schedule_availability_check()
+        await super().async_initialize(from_cache)
+
+    def device_last_seen_updated(self, last_seen: datetime | None) -> None:
+        """Handle the zigpy device's `last_seen` changing (zigpy device listener)."""
+        self._schedule_availability_check()
+
+        # A device that was seen recently is available, like the first message from
+        # it makes it (`Gateway.handle_message`). This also covers a join indication
+        # without a message, e.g. a rejoin that keeps the network address
+        if (
+            not self._availability_check_stopped
+            and not self._gateway.shutting_down
+            and not self.available
+            and self.last_seen is not None
+            and time.time() - self.last_seen < self.consider_unavailable_time
+        ):
+            self.update_available(True)
+
+    def _schedule_availability_check(self) -> None:
+        """Schedule the availability check for when the last message ages out."""
+        if self._availability_check_stopped or self._gateway.shutting_down:
             return
+
+        if self.last_seen is not None:
+            age = time.time() - self.last_seen
+            if age < self.consider_unavailable_time:
+                # A recent message: the device checked in. The deadline is fixed on
+                # the event loop's clock, so a later wall-clock correction can't
+                # move it: wait at most one window (a `last_seen` ahead of the
+                # clock), and `_check_available` re-reads the clock when it fires.
+                # That cap is a check-in interval or more, so a zero window can't spin
+                self._checkins_missed_count = 0
+                self._availability_timeout.reschedule(
+                    min(
+                        self.consider_unavailable_time - age,
+                        max(self.consider_unavailable_time, _CHECKIN_INTERVAL[0]),
+                    )
+                )
+                return
+
+        # The check is overdue (at startup, or a device with no messages yet): run it
+        # after the interval, like the next pass of a periodic check would. While the
+        # pings run, they schedule the next check themselves. Once they are exhausted,
+        # only a device that is available again (without a recent message) needs one
+        if self._checkins_missed_count == 0 or (
+            self._checkins_missed_count >= _CHECKIN_GRACE_PERIODS and self.available
+        ):
+            self._availability_timeout.reschedule(random.uniform(*_CHECKIN_INTERVAL))
+
+    def _availability_check_due(self) -> None:
+        """Run the availability check (the timeout's callback)."""
+        if self._availability_check_stopped or self._gateway.shutting_down:
+            return
+
+        task = self._availability_check_task
+        if task is not None and not task.done():
+            # Still waiting for a ping: check again later
+            self._availability_timeout.reschedule(random.uniform(*_CHECKIN_INTERVAL))
+            return
+
+        self._availability_check_task = self._gateway.async_create_task(
+            self._check_available(),
+            name=f"({self.nwk},{self.model})_check_available",
+            eager_start=True,
+        )
+
+    def stop_availability_check(self) -> None:
+        """Cancel the scheduled and the running availability check, for good.
+
+        A rebuild from a re-interviewed zigpy device starts checking it again.
+        """
+        self._availability_check_stopped = True
+        self._availability_timeout.cancel()
+        if self._availability_check_task is not None:
+            self._availability_check_task.cancel()
+            self._availability_check_task = None
+
+    async def _check_available(self, *_: Any) -> None:
+        """Check a device whose last message is due to age out.
+
+        The device becomes available again with its next message
+        (`Gateway.handle_message`, `device_last_seen_updated`), so this only ever
+        marks it unavailable.
+        """
+        # don't flip the availability state of the coordinator, or of a former one
+        if self.is_coordinator:
+            return
+
+        if not self._gateway.config.allow_polling:
+            # Startup polling is still running: check once it's done
+            self._availability_timeout.reschedule(random.uniform(*_CHECKIN_INTERVAL))
+            return
+
         if self.last_seen is None:
             self.debug("last_seen is None, marking the device unavailable")
             self.update_available(False)
@@ -1345,27 +1626,38 @@ class ZigbeeDevice(BaseDevice[ZigpyDevice]):
 
         difference = time.time() - self.last_seen
         if difference < self.consider_unavailable_time:
-            self.debug(
-                "Device seen - marking the device available and resetting counter"
-            )
-            self.update_available(True)
-            self._checkins_missed_count = 0
+            # Seen since the check was scheduled
+            self._schedule_availability_check()
             return
 
-        if self._gateway.config.allow_polling:
+        if (
+            self._checkins_missed_count >= _CHECKIN_GRACE_PERIODS
+            or self.manufacturer == "LUMI"
+            or not self._endpoints
+        ):
+            self.debug(
+                (
+                    "last_seen is %s seconds ago and ping attempts have been exhausted,"
+                    " marking the device unavailable"
+                ),
+                difference,
+            )
+            self.update_available(False)
+            return
+
+        basic = self.basic_cluster
+        if basic is None:
+            self.debug("does not have a mandatory basic cluster")
+            self.update_available(False)
+            return
+
+        async with self._gateway.availability_check_semaphore:
             if (
-                self._checkins_missed_count >= _CHECKIN_GRACE_PERIODS
-                or self.manufacturer == "LUMI"
-                or not self._endpoints
+                self.last_seen is not None
+                and time.time() - self.last_seen < self.consider_unavailable_time
             ):
-                self.debug(
-                    (
-                        "last_seen is %s seconds ago and ping attempts have been exhausted,"
-                        " marking the device unavailable"
-                    ),
-                    difference,
-                )
-                self.update_available(False)
+                # Seen while waiting for a free ping slot
+                self._schedule_availability_check()
                 return
 
             self._checkins_missed_count += 1
@@ -1373,16 +1665,12 @@ class ZigbeeDevice(BaseDevice[ZigpyDevice]):
                 "Attempting to checkin with device - missed checkins: %s",
                 self._checkins_missed_count,
             )
-            basic = self.basic_cluster
-            if basic is None:
-                self.debug("does not have a mandatory basic cluster")
-                self.update_available(False)
-                return
-            res = await safe_read(
+            # Check again after the interval, counted from this ping. An answer is a
+            # message from the device, which resets the count and pushes the check out
+            self._availability_timeout.reschedule(random.uniform(*_CHECKIN_INTERVAL))
+            await safe_read(
                 basic, [ATTR_MANUFACTURER], allow_cache=False, only_cache=False
             )
-            if res.get(ATTR_MANUFACTURER) is not None:
-                self._checkins_missed_count = 0
 
     @property
     def extended_device_info(self) -> ExtendedDeviceInfo:
@@ -1439,6 +1727,7 @@ class ZigbeeDevice(BaseDevice[ZigpyDevice]):
                 for route in topology.routes[self.ieee]
             ],
             endpoint_names=names,
+            child_devices=list(self._child_devices.values()),
         )
 
     async def async_configure(self) -> None:
@@ -1447,7 +1736,16 @@ class ZigbeeDevice(BaseDevice[ZigpyDevice]):
 
         if hasattr(self._zigpy_device, "apply_custom_configuration"):
             self.debug("applying quirks custom device configuration")
-            await self._zigpy_device.apply_custom_configuration()
+            # Like a failed bind or read below, this must not end the configuration:
+            # the device would be left without entities
+            try:
+                await self._zigpy_device.apply_custom_configuration()
+            except Exception:  # pylint: disable=broad-except
+                self.warning(
+                    "Failed to apply the custom configuration of the quirk,"
+                    " reconfigure the device to try it again",
+                    exc_info=True,
+                )
 
         self._discover_new_entities()
 
@@ -1466,7 +1764,7 @@ class ZigbeeDevice(BaseDevice[ZigpyDevice]):
             and identify_cluster is not None
             and not self.skip_configuration
         ):
-            self._gateway.async_create_task(
+            self._gateway.async_send_in_background(
                 identify_cluster.trigger_effect(
                     effect_id=Identify.EffectIdentifier.Okay,
                     effect_variant=Identify.EffectVariant.Default,
@@ -1580,7 +1878,12 @@ class ZigbeeDevice(BaseDevice[ZigpyDevice]):
                 f" writing attribute {attribute} with value {value}"
             ) from exc
 
-        attr_def = cluster.find_attribute(attribute)
+        # Some quirks accept any manufacturer code when writing, so only use it to choose
+        # between multiple definitions of the same ID
+        attr_def, *others = cluster.find_attributes(attribute)
+        if others:
+            attr_def = cluster.find_attribute(attribute, manufacturer_code=manufacturer)
+
         value = convert_zcl_value(value, attr_def.type)
 
         try:
@@ -1961,6 +2264,21 @@ class ZigbeeDevice(BaseDevice[ZigpyDevice]):
 
             info["zha_lib_entities"][platform].append(state_dict)
 
+        info["child_devices"] = [
+            {
+                "id": child_device.id,
+                "endpoint_ids": sorted(child_device.endpoint_ids),
+                "translation_key": child_device.translation_key,
+                "translation_placeholders": (
+                    dict(child_device.translation_placeholders)
+                    if child_device.translation_placeholders is not None
+                    else None
+                ),
+                "fallback_name": child_device.fallback_name,
+            }
+            for child_device in self._child_devices.values()
+        ]
+
         topology = self.gateway.application_controller.topology
         info["neighbors"] = [
             {
@@ -2093,6 +2411,7 @@ class GreenPowerDevice(BaseDevice[ZigpyGreenPowerDevice]):
             neighbors=[],
             routes=[],
             endpoint_names=[],
+            child_devices=list(self._child_devices.values()),
         )
 
     def get_diagnostics_json(self) -> dict[str, Any]:
