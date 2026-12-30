@@ -48,32 +48,6 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
-PLATFORMS = (
-    Platform.ALARM_CONTROL_PANEL,
-    Platform.BINARY_SENSOR,
-    Platform.BUTTON,
-    Platform.CLIMATE,
-    Platform.COVER,
-    Platform.DEVICE_TRACKER,
-    Platform.EVENT,
-    Platform.FAN,
-    Platform.INFRARED,
-    Platform.LIGHT,
-    Platform.LOCK,
-    Platform.NUMBER,
-    Platform.SELECT,
-    Platform.SENSOR,
-    Platform.SIREN,
-    Platform.SWITCH,
-    Platform.UPDATE,
-)
-
-GROUP_PLATFORMS = (
-    Platform.FAN,
-    Platform.LIGHT,
-    Platform.SWITCH,
-)
-
 
 def _pick_primary_cluster(endpoint: Endpoint, match: ClusterMatch) -> Cluster | None:
     """Pick the primary cluster for an entity from a ClusterMatch."""

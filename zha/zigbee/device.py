@@ -384,7 +384,6 @@ class BaseDevice[ZigpyDeviceT: ZigpyBaseDevice](LogMixin, EventBase):
         # the visible entity was filtered out later).
         self._discovered_entities: list[PlatformEntity] = []
         self._initialized: bool = False
-        self.semaphore: asyncio.Semaphore = asyncio.Semaphore(3)
         self._on_remove_callbacks: list[Callable[[], None]] = []
 
         self._available: bool = False
@@ -396,13 +395,13 @@ class BaseDevice[ZigpyDeviceT: ZigpyBaseDevice](LogMixin, EventBase):
     def _init_from_zigpy_device(self, zigpy_device: ZigpyDeviceT) -> None:
         """(Re-)initialize device state from a zigpy device.
 
-        Sets up the zigpy device reference, quirk metadata, cluster handlers,
-        and endpoints.  Called from ``__init__`` and after a successful
+        Sets up the zigpy device reference, quirk metadata, and endpoints.
+        Called from ``__init__`` and after a successful
         re-interview where zigpy swaps the underlying device object.
         """
         # Clear collections that will be rebuilt below.  During __init__ these
         # are already empty; after a re-interview on_remove() has cleaned up
-        # the old handlers/entities but the lists themselves still hold stale
+        # the old entities but the lists themselves still hold stale
         # references.
         self._on_remove_callbacks.clear()
         self._pending_entities.clear()
@@ -806,10 +805,10 @@ class BaseDevice[ZigpyDeviceT: ZigpyBaseDevice](LogMixin, EventBase):
             availability_changed,
         )
         if availability_changed and is_available:
-            # reinit cluster handlers then signal entities
+            # reinit entities, then signal them
             self.debug(
                 "Device availability changed and device became available,"
-                " reinitializing cluster handlers"
+                " reinitializing its entities"
             )
             self._gateway.async_create_task(
                 self._async_became_available(),
@@ -1079,7 +1078,7 @@ class BaseDevice[ZigpyDeviceT: ZigpyBaseDevice](LogMixin, EventBase):
         await self._add_pending_entities()
 
     async def async_initialize(self, from_cache: bool = False) -> None:
-        """Initialize cluster handlers."""
+        """Discover the entities and read the initial state of their clusters."""
         self.debug("started initialization")
 
         # We discover prospective entities before initialization
@@ -1128,7 +1127,7 @@ class BaseDevice[ZigpyDeviceT: ZigpyBaseDevice](LogMixin, EventBase):
         self.debug("completed initialization")
 
     async def async_teardown(self, *, emit_entity_events: bool) -> None:
-        """Tear down handlers, entities, and endpoints.
+        """Tear down the entities and endpoints.
 
         Args:
             emit_entity_events: When True, emit ``DeviceEntityRemovedEvent``

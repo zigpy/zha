@@ -31,12 +31,6 @@ __all__ = [
     "SensorStateClass",
 ]
 
-NON_NUMERIC_DEVICE_CLASSES = {
-    SensorDeviceClass.DATE,
-    SensorDeviceClass.ENUM,
-    SensorDeviceClass.TIMESTAMP,
-}
-
 ANALOG_INPUT_APPTYPE_DEV_CLASS = {
     AnalogInputType.Temp_Degrees_C: SensorDeviceClass.TEMPERATURE,
     AnalogInputType.Relative_Humidity_Percent: SensorDeviceClass.HUMIDITY,

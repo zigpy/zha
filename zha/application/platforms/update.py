@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from enum import IntFlag, StrEnum
 import itertools
 import logging
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any
 
 from zigpy.exceptions import DeliveryError
 from zigpy.ota import OtaImagesResult, OtaImageWithMetadata
@@ -56,16 +56,6 @@ class UpdateEntityFeature(IntFlag):
     PROGRESS = 4
     BACKUP = 8
     RELEASE_NOTES = 16
-
-
-ATTR_INSTALLED_VERSION: Final = "installed_version"
-ATTR_IN_PROGRESS: Final = "in_progress"
-ATTR_UPDATE_PERCENTAGE: Final = "update_percentage"
-ATTR_LATEST_VERSION: Final = "latest_version"
-ATTR_RELEASE_SUMMARY: Final = "release_summary"
-ATTR_RELEASE_NOTES: Final = "release_notes"
-ATTR_RELEASE_URL: Final = "release_url"
-ATTR_VERSION: Final = "version"
 
 
 @dataclass(frozen=True, kw_only=True)
