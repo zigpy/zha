@@ -2926,6 +2926,44 @@ async def test_device_reinterviewed_configure_failure(
     assert "Failed to configure/initialize device" in caplog.text
 
 
+async def test_custom_configuration_failure_on_join(
+    zha_gateway: Gateway, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Test that a device still joins if the custom configuration of its quirk fails."""
+    # The quirk reads attributes of the Basic cluster as its custom configuration
+    zigpy_dev = await zigpy_device_from_json(
+        zha_gateway.application_controller,
+        "tests/data/devices/tz3000-a37eix1s-ts0004.json",
+    )
+    zigpy_dev.endpoints[1].basic.read_attributes.side_effect = TimeoutError()
+
+    zha_device = await join_zigpy_device(zha_gateway, zigpy_dev)
+
+    assert "Failed to apply the custom configuration of the quirk" in caplog.text
+    assert zigpy_dev.endpoints[1].on_off.bind.await_count == 1
+    assert (Platform.LIGHT, f"{zigpy_dev.ieee}-1") in zha_device.platform_entities
+
+
+async def test_custom_configuration_failure_on_reconfigure(
+    zha_gateway: Gateway,
+) -> None:
+    """Test that a device keeps its entities if the custom configuration fails."""
+    zigpy_dev = await zigpy_device_from_json(
+        zha_gateway.application_controller,
+        "tests/data/devices/tz3000-a37eix1s-ts0004.json",
+    )
+    zha_device = await join_zigpy_device(zha_gateway, zigpy_dev)
+    entities = set(zha_device.platform_entities)
+    assert entities
+
+    # The entities are removed before the device is configured again
+    zigpy_dev.endpoints[1].basic.read_attributes.side_effect = TimeoutError()
+    zha_gateway.device_reinterviewed(zigpy_dev)
+    await zha_gateway.async_block_till_done()
+
+    assert set(zha_device.platform_entities) == entities
+
+
 async def test_async_reinterview_device_unknown_ieee(
     zha_gateway: Gateway, caplog: pytest.LogCaptureFixture
 ) -> None:
