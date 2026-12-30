@@ -18,7 +18,6 @@ from zigpy import types
 from zigpy.profiles.zha import PROFILE_ID as ZHA_PROFILE_ID
 from zigpy.profiles.zll import PROFILE_ID as ZLL_PROFILE_ID
 from zigpy.state import Counter, State
-from zigpy.store import StoredValue
 from zigpy.zcl import (
     AttributeReadEvent,
     AttributeReportedEvent,
@@ -138,6 +137,8 @@ from zha.units import (
 )
 
 if TYPE_CHECKING:
+    from zigpy.store import StoredValue
+
     from zha.zigbee.device import BaseDevice, Device
     from zha.zigbee.endpoint import Endpoint
 
@@ -2361,20 +2362,20 @@ class SmartEnergyMetering(Sensor):
         ),
         0x01: SmartEnergyMeteringEntityDescription(
             native_unit_of_measurement=UnitOfVolumeFlowRate.CUBIC_METERS_PER_HOUR,
-            device_class=None,  # volume flow rate is not supported yet
+            device_class=SensorDeviceClass.VOLUME_FLOW_RATE,
         ),
         0x02: SmartEnergyMeteringEntityDescription(
             native_unit_of_measurement=UnitOfVolumeFlowRate.CUBIC_FEET_PER_MINUTE,
-            device_class=None,  # volume flow rate is not supported yet
+            device_class=SensorDeviceClass.VOLUME_FLOW_RATE,
         ),
         0x03: SmartEnergyMeteringEntityDescription(
             native_unit_of_measurement=UnitOfVolumeFlowRate.CUBIC_METERS_PER_HOUR,
-            device_class=None,  # volume flow rate is not supported yet
+            device_class=SensorDeviceClass.VOLUME_FLOW_RATE,
             scale=100,
         ),
         0x04: SmartEnergyMeteringEntityDescription(
-            native_unit_of_measurement=f"{UnitOfVolume.GALLONS}/{UnitOfTime.HOURS}",  # US gallons per hour
-            device_class=None,  # volume flow rate is not supported yet
+            native_unit_of_measurement=UnitOfVolumeFlowRate.GALLONS_PER_HOUR,  # US gallons per hour
+            device_class=SensorDeviceClass.VOLUME_FLOW_RATE,
         ),
         0x05: SmartEnergyMeteringEntityDescription(
             native_unit_of_measurement=f"IMP {UnitOfVolume.GALLONS}/{UnitOfTime.HOURS}",  # IMP gallons per hour
@@ -2386,8 +2387,8 @@ class SmartEnergyMetering(Sensor):
             state_class=None,
         ),
         0x07: SmartEnergyMeteringEntityDescription(
-            native_unit_of_measurement=f"l/{UnitOfTime.HOURS}",
-            device_class=None,  # volume flow rate is not supported yet
+            native_unit_of_measurement=UnitOfVolumeFlowRate.LITERS_PER_HOUR,
+            device_class=SensorDeviceClass.VOLUME_FLOW_RATE,
         ),
         0x08: SmartEnergyMeteringEntityDescription(
             native_unit_of_measurement=UnitOfPressure.KPA,
@@ -3323,7 +3324,10 @@ class RSSISensor(BaseSensor):
         )
         basic_cluster = self.legacy_basic_cluster(self._device)
         assert basic_cluster is not None
-        return self._device.endpoints[basic_cluster.endpoint.endpoint_id]
+
+        endpoint_id = basic_cluster.endpoint.endpoint_id
+        assert endpoint_id is not None
+        return self._device.endpoints[endpoint_id]
 
     def targets_cluster(
         self, cluster_id: int, cluster_type: ClusterType | None = None

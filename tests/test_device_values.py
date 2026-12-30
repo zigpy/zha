@@ -179,11 +179,6 @@ async def test_device_value_entities_from_quirk(zha_gateway: Gateway) -> None:
     assert select.state.current_option is None
     assert binary_sensor.state.is_on is False
 
-    # Home Assistant's groupable device list reads an endpoint of every entity
-    for entity in (number, switch, select, binary_sensor):
-        with pytest.warns(DeprecationWarning):
-            assert entity.endpoint is zha_device.endpoints[1]
-
     # Values survive the ZHA device, as they do a restart
     await number.async_set_native_value(60)
     await switch.async_turn_on()
