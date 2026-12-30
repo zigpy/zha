@@ -66,6 +66,7 @@ from zha.quirks import (
 from zha.zigbee.device import (
     BaseDevice,
     Device,
+    DeviceFirmwareInfoUpdatedEvent,
     DeviceStatus,
     ExtendedDeviceInfo,
     GreenPowerDevice,
@@ -567,6 +568,9 @@ class Gateway(AsyncUtilMixin, EventBase):
             )
             return
 
+        # Rebuilding or replacing the device below forgets the version
+        old_firmware_version = zha_device.firmware_version
+
         # A re-commissioned GPD is announced like a re-interview
         old_factory = _device_factory(zha_device.device)
         new_factory = _device_factory(new_zigpy_device)
@@ -637,6 +641,18 @@ class Gateway(AsyncUtilMixin, EventBase):
                 ),
             ),
         )
+
+        # Listeners can only connect to a replaced device once they got the event above.
+        # A version that couldn't be read doesn't mean that the known one changed.
+        new_firmware_version = zha_device.firmware_version
+        if new_firmware_version not in (None, old_firmware_version):
+            zha_device.emit(
+                DeviceFirmwareInfoUpdatedEvent.event_type,
+                DeviceFirmwareInfoUpdatedEvent(
+                    old_firmware_version=old_firmware_version,
+                    new_firmware_version=new_firmware_version,
+                ),
+            )
 
     async def async_reinterview_device(self, ieee: EUI64) -> None:
         """Re-interview a device.
