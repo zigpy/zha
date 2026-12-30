@@ -58,7 +58,7 @@ from zha.application.const import (
 from zha.application.gateway import Gateway
 from zha.application.platforms import EntityCategory, PlatformEntity
 from zha.application.platforms.binary_sensor import IASZone
-from zha.application.platforms.light import HueLight, Light
+from zha.application.platforms.light import Light
 from zha.application.platforms.number import (
     OnLevelConfigurationEntity,
     StartUpCurrentLevelConfigurationEntity,
@@ -1587,10 +1587,10 @@ async def test_unique_id_overrides_legacy_unique_id(zha_gateway: Gateway) -> Non
     zha_device = await join_zigpy_device(zha_gateway, zigpy_dev)
     endpoint = zha_device.endpoints[11]
 
-    legacy = HueLight(
+    legacy = Light(
         endpoint=endpoint, device=zha_device, cluster=endpoint.zigpy_endpoint.on_off
     )
-    overridden = HueLight(
+    overridden = Light(
         endpoint=endpoint,
         device=zha_device,
         cluster=endpoint.zigpy_endpoint.on_off,

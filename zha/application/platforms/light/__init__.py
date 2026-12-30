@@ -1298,22 +1298,6 @@ class Light(BaseSharedLight, ZclPlatformEntity):
 
 
 @register_entity(OnOff.cluster_id)
-class HueLight(Light):
-    """Representation of a HUE light which does not report attributes."""
-
-    _REFRESH_INTERVAL = (180, 300)
-
-    _cluster_match = ClusterMatch(
-        server_clusters=frozenset({OnOff.cluster_id}),
-        optional_server_clusters=frozenset({Color.cluster_id, LevelControl.cluster_id}),
-        manufacturers=frozenset({"Philips", "Signify Netherlands B.V."}),
-        profile_device_types=LIGHT_PROFILE_DEVICE_TYPES,
-        # We want this entity to be preferred over the base light
-        feature_priority=(PlatformFeatureGroup.LIGHT_OR_SWITCH_OR_SHADE, 1),
-    )
-
-
-@register_entity(OnOff.cluster_id)
 class ForceOnLight(Light):
     """Representation of a light which does not respect on/off for move_to_level_with_on_off commands."""
 
