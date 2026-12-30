@@ -58,6 +58,13 @@ class ZigpyMode(t.enum8):
     Long_press = 1
 
 
+class Flags(t.bitmap8):
+    """Flags of the test device."""
+
+    A = 0x01
+    B = 0x02
+
+
 DOWN_MOVEMENT = device_value("down_movement", _as_stored)
 TOUCH_CONTROL = device_value("touch_control", _as_stored)
 MODE = device_value("mode", int)
@@ -353,16 +360,25 @@ async def test_device_value_switch(zha_gateway: Gateway) -> None:
     assert entity.state.on_value == 1
     assert entity.state.off_value == 0
 
+    listener = MagicMock()
+    entity.on_event(STATE_CHANGED, listener)
+
     await entity.async_turn_on()
     assert zigpy_device.store[TOUCH_CONTROL] == 1
     assert entity.state.is_on is True
+    assert len(listener.mock_calls) == 1
 
     await entity.async_turn_off()
     assert zigpy_device.store[TOUCH_CONTROL] == 0
     assert entity.state.is_on is False
+    assert len(listener.mock_calls) == 2
 
     # Stored by truth, as a datapoint report stores a bool
     _set_raw(zha_device, TOUCH_CONTROL, True)
+    assert entity.state.is_on is True
+
+    # Any value but 0 is on
+    _set_raw(zha_device, TOUCH_CONTROL, 2)
     assert entity.state.is_on is True
 
     # A value that is not an int reads as off
@@ -415,7 +431,24 @@ async def test_device_value_switch_options(zha_gateway: Gateway) -> None:
     zigpy_device.store[value] = 1
     assert entity.state.is_on is True
 
+    # A value that cannot be decoded reads as an absent one
+    _set_raw(zha_device, value, "x")
+    assert entity.state.is_on is True
+
     await entity.on_remove()
+
+    # A subclass can force the inversion too
+    class InvertedSwitch(DeviceValueSwitch):
+        _force_inverted = True
+
+    inverted = InvertedSwitch(
+        zha_device,
+        unique_id=str(zha_device.ieee),
+        unique_id_suffix="inverted",
+        value=value,
+        translation_key="led",
+    )
+    assert inverted.state.inverted is True
 
 
 async def test_device_value_switch_non_zero_off_value(zha_gateway: Gateway) -> None:
@@ -451,8 +484,12 @@ async def test_device_value_select(zha_gateway: Gateway) -> None:
     assert entity.state.options == ["Click", "Long press"]
     assert entity.state.enum == "Mode"
 
+    listener = MagicMock()
+    entity.on_event(STATE_CHANGED, listener)
+
     zigpy_device.store[MODE] = 0
     assert entity.state.current_option == "Click"
+    assert len(listener.mock_calls) == 1
 
     await entity.async_select_option("Long press")
     assert [("mode", Mode.Long_press)] == WRITES
@@ -478,6 +515,20 @@ async def test_device_value_select(zha_gateway: Gateway) -> None:
     assert zigpy_enum_select.state.current_option == "Long press"
     _set_raw(zha_device, MODE, 5)
     assert zigpy_enum_select.state.current_option is None
+
+    # And for flags, which have no name for 0
+    flag_select = DeviceValueSelect(
+        zha_device,
+        unique_id=str(zha_device.ieee),
+        unique_id_suffix="flags",
+        value=MODE,
+        enum=Flags,
+        translation_key="mode",
+    )
+    _set_raw(zha_device, MODE, 2)
+    assert flag_select.state.current_option == "B"
+    _set_raw(zha_device, MODE, 0)
+    assert flag_select.state.current_option is None
 
     # An option that is not a member is refused with an error Home Assistant shows
     with pytest.raises(ZHAException, match="Invalid option"):
@@ -530,8 +581,12 @@ async def test_device_value_binary_sensor(zha_gateway: Gateway) -> None:
     assert entity.device_class == BinarySensorDeviceClass.TAMPER
     assert entity.state.is_on is False
 
+    listener = MagicMock()
+    entity.on_event(STATE_CHANGED, listener)
+
     zigpy_device.store[TAMPER] = 1
     assert entity.state.is_on is True
+    assert len(listener.mock_calls) == 1
 
     zigpy_device.store[TAMPER] = 0
     assert entity.state.is_on is False
@@ -559,5 +614,18 @@ async def test_device_value_binary_sensor(zha_gateway: Gateway) -> None:
     # A value the converter cannot handle reads as off
     _set_raw(zha_device, value, [1])
     assert converted.state.is_on is False
+
+    text = DeviceValueBinarySensor(
+        zha_device,
+        unique_id=str(zha_device.ieee),
+        unique_id_suffix="text",
+        value=device_value("text", _as_stored),
+        value_converter=lambda value: value.lower() == "on",
+        fallback_name="Text",
+    )
+    _set_raw(zha_device, device_value("text", _as_stored), "ON")
+    assert text.state.is_on is True
+    _set_raw(zha_device, device_value("text", _as_stored), 1)
+    assert text.state.is_on is False
 
     await converted.on_remove()

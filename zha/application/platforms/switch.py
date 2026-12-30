@@ -602,7 +602,8 @@ class DeviceValueSwitch(DeviceValueEntity, BaseSwitch):
         """Init this switch."""
         if writer is not None:
             self._writer = writer
-        self._force_inverted = force_inverted
+        if force_inverted:
+            self._force_inverted = force_inverted
         self._off_value = off_value
         self._on_value = on_value
 

@@ -477,7 +477,13 @@ class DeviceValueSensor(BaseSensor, DeviceValueEntity):
 
             if self._divisor is not None:
                 value /= self._divisor
-        except (ArithmeticError, LookupError, TypeError, ValueError):
+        except (
+            ArithmeticError,
+            AttributeError,
+            LookupError,
+            TypeError,
+            ValueError,
+        ):
             self.debug("Cannot show value %r", value, exc_info=True)
             return None
 

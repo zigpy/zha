@@ -240,7 +240,13 @@ class DeviceValueBinarySensor(BaseBinarySensor, DeviceValueEntity):
         if self._value_converter is not None:
             try:
                 return bool(self._value_converter(value))
-            except (ArithmeticError, LookupError, TypeError, ValueError):
+            except (
+                ArithmeticError,
+                AttributeError,
+                LookupError,
+                TypeError,
+                ValueError,
+            ):
                 self.debug("Cannot show value %r", value, exc_info=True)
                 return False
 
