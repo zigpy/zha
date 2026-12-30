@@ -1,5 +1,6 @@
 """Test the ZHA event platform."""
 
+import asyncio
 from typing import Any
 from unittest.mock import patch
 
@@ -689,6 +690,74 @@ async def test_zha_event_button_fires_once_during_reinitialization(
     assert zha_device.platform_entities[key] is entity
     press_on(2)
     assert event_types == ["press_end", "press_end"]
+
+
+async def test_event_from_unavailable_device_emits_availability_first(
+    zha_gateway: Gateway,
+) -> None:
+    """Test that a press waking an unavailable device follows its availability."""
+    zigpy_dev = await zigpy_device_from_json(
+        zha_gateway.application_controller,
+        "tests/data/devices/ikea-of-sweden-tradfri-on-off-switch.json",
+    )
+    zha_device = await join_zigpy_device(zha_gateway, zigpy_dev)
+    entity = zha_device.platform_entities[
+        (Platform.EVENT, f"{zha_device.ieee}-1-button_on")
+    ]
+
+    zha_device.update_available(False)
+    assert not entity.state.available
+
+    received: list[tuple[str, Any]] = []
+    entity.subscribe_state(
+        lambda event: received.append(("state", event.state_diff.get("available")))
+    )
+    entity.on_event(
+        EntityEventTriggeredEvent.event,
+        lambda event: received.append(("event", event.triggered.event_type)),
+    )
+    assert received == [("state", False)]
+
+    # Re-initializing the device waits for it, as reading a real device does
+    reinitialized = asyncio.Event()
+
+    async def initialize_slowly(*args: Any, **kwargs: Any) -> None:
+        await reinitialized.wait()
+        await initialize_cluster_configs(*args, **kwargs)
+
+    with patch(
+        "zha.zigbee.device.initialize_cluster_configs",
+        side_effect=initialize_slowly,
+    ) as initialize_mock:
+        # The press that wakes the device up
+        zha_gateway.application_controller.packet_received(
+            zigpy.types.ZigbeePacket(
+                src=zigpy.types.AddrModeAddress(
+                    addr_mode=zigpy.types.AddrMode.NWK, address=zigpy_dev.nwk
+                ),
+                src_ep=1,
+                dst=zigpy.types.AddrModeAddress(
+                    addr_mode=zigpy.types.AddrMode.NWK, address=0x0000
+                ),
+                dst_ep=1,
+                tsn=1,
+                profile_id=zha.PROFILE_ID,
+                cluster_id=general.OnOff.cluster_id,
+                data=zigpy.types.SerializableBytes(bytes([0x01, 0x01, 0x01])),
+            )
+        )
+
+        # The entity is available before it fires, while still re-initializing
+        initialize_mock.assert_called_once()
+        assert not reinitialized.is_set()
+        assert zha_device.available
+        assert received == [("state", False), ("state", True), ("event", "press_end")]
+
+        reinitialized.set()
+        await zha_gateway.async_block_till_done()
+
+    # Nothing changed with the re-initialization, so no state is emitted again
+    assert received == [("state", False), ("state", True), ("event", "press_end")]
 
 
 @pytest.mark.parametrize(

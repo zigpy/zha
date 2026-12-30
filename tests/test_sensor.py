@@ -278,6 +278,12 @@ async def async_test_metering(
         "TEMPERATURE_SENSOR|SERVICE_DISCONNECT",
     )
 
+    # Bit 7 is a flow sensor error for heat and cooling meters, not reverse flow
+    await send_attributes_report(
+        zha_gateway, cluster, {"status": 128, "metering_device_type": 5}
+    )
+    assert entity.state.status == "FLOW_SENSOR"
+
     # Status for other meter types
     await send_attributes_report(
         zha_gateway, cluster, {"status": 32, "metering_device_type": 4}
@@ -1457,6 +1463,40 @@ async def test_elec_measurement_sensor_polling(zha_gateway: Gateway) -> None:
 
     # ensure the state has been updated to 6.0
     assert entity.state.native_value == 6.0
+
+
+async def test_elec_measurement_power_factor_polling(zha_gateway: Gateway) -> None:
+    """Test that the power factor attributes, which have no reporting config, are polled."""
+
+    zigpy_dev = elec_measurement_zigpy_device_mock(zha_gateway)
+    cluster = zigpy_dev.endpoints[1].electrical_measurement
+    cluster.PLUGGED_ATTR_READS["power_factor"] = 50
+    cluster.PLUGGED_ATTR_READS["power_factor_ph_b"] = 51
+    cluster.PLUGGED_ATTR_READS["power_factor_ph_c"] = 52
+
+    zha_dev = await join_zigpy_device(zha_gateway, zigpy_dev)
+
+    entities = [
+        get_entity(zha_dev, platform=Platform.SENSOR, exact_entity_type=entity_type)
+        for entity_type in (
+            sensor.ElectricalMeasurementPowerFactor,
+            sensor.ElectricalMeasurementPowerFactorPhB,
+            sensor.ElectricalMeasurementPowerFactorPhC,
+        )
+    ]
+    assert [entity.state.native_value for entity in entities] == [50, 51, 52]
+
+    # The power factor changes on the device, which doesn't report it: ZCL R8 doesn't
+    # require these attributes to be reportable, so only polling picks up the change
+    cluster.PLUGGED_ATTR_READS["power_factor"] = 90
+    cluster.PLUGGED_ATTR_READS["power_factor_ph_b"] = 91
+    cluster.PLUGGED_ATTR_READS["power_factor_ph_c"] = 92
+
+    # let the polling happen
+    await asyncio.sleep(90)
+    await zha_gateway.async_block_till_done(wait_background_tasks=True)
+
+    assert [entity.state.native_value for entity in entities] == [90, 91, 92]
 
 
 async def test_metering_sensor_polling(zha_gateway: Gateway) -> None:

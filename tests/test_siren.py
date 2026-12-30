@@ -27,6 +27,7 @@ from zha.application.platforms.select import (
     DefaultToneSelectEntity,
 )
 from zha.application.platforms.siren import SirenEntityFeature
+from zha.exceptions import ZHAException
 from zha.quirks import SIREN_BASIC
 from zha.zigbee.device import Device
 
@@ -368,3 +369,39 @@ async def test_siren_default_selects(zha_gateway: Gateway) -> None:
         )
         assert kwargs["strobe_duty_cycle"] == 10
         assert kwargs["strobe_level"] == security.StrobeLevel.High_level_strobe
+
+
+@pytest.mark.parametrize("basic", [False, True])
+async def test_siren_rejected_command(zha_gateway: Gateway, basic: bool) -> None:
+    """A command the siren rejects raises and leaves the state alone."""
+    zha_device, _ = await siren_mock(zha_gateway, basic=basic)
+    entity = get_entity(zha_device, platform=Platform.SIREN)
+
+    rejected = patch(
+        "zigpy.zcl.Cluster.request",
+        return_value=zcl_f.DefaultResponse(
+            command_id=security.IasWd.ServerCommandDefs.start_warning.id,
+            status=zcl_f.Status.INVALID_VALUE,
+        ),
+    )
+
+    with rejected, pytest.raises(ZHAException, match="INVALID_VALUE"):
+        await entity.async_turn_on()
+    assert entity.state.is_on is False
+
+    with patch(
+        "zigpy.zcl.Cluster.request",
+        return_value=zcl_f.DefaultResponse(
+            command_id=security.IasWd.ServerCommandDefs.start_warning.id,
+            status=zcl_f.Status.SUCCESS,
+        ),
+    ):
+        await entity.async_turn_on()
+    assert entity.state.is_on is True
+
+    with rejected, pytest.raises(ZHAException, match="INVALID_VALUE"):
+        await entity.async_turn_off()
+    assert entity.state.is_on is True
+
+    with rejected, pytest.raises(ZHAException, match="INVALID_VALUE"):
+        await entity.async_squawk(mode=0, strobe=1, squawk_level=3)

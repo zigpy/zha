@@ -21,7 +21,13 @@ from zigpy.types import ClusterId
 from zigpy.types.named import EUI64
 from zigpy.typing import UNDEFINED, UndefinedType
 import zigpy.zcl
-from zigpy.zcl import ReportingConfig
+from zigpy.zcl import (
+    AttributeReadEvent,
+    AttributeReportedEvent,
+    AttributeUpdatedEvent,
+    AttributeWrittenEvent,
+    ReportingConfig,
+)
 from zigpy.zcl.foundation import ZCLAttributeDef
 
 from zha.application import EntityType, Platform
@@ -42,10 +48,21 @@ _LOGGER = logging.getLogger(__name__)
 
 DEFAULT_UPDATE_GROUP_FROM_CHILD_DELAY: float = 0.5
 
+# The events carrying a new or refreshed value of a cluster attribute
+type AttributeEvent = (
+    AttributeReadEvent
+    | AttributeReportedEvent
+    | AttributeUpdatedEvent
+    | AttributeWrittenEvent
+)
+
 ENTITY_REGISTRY: dict[ClusterId | int, list[type[ZclPlatformEntity]]] = defaultdict(
     list
 )
 GROUP_ENTITY_REGISTRY: list[type[GroupEntity]] = []
+
+# `frozenset()` creates a new 216-byte object on every call, entity states share this one
+EMPTY_FROZENSET: Final[frozenset[str]] = frozenset()
 
 
 class PlatformFeatureGroup(StrEnum):
@@ -414,7 +431,7 @@ class BaseEntity(LogMixin, EventBase):
     @property
     def migrate_unique_ids(self) -> frozenset[str]:
         """Return the previous unique ids to migrate from, if any."""
-        return frozenset(self._migrate_unique_ids)
+        return frozenset(self._migrate_unique_ids) or EMPTY_FROZENSET
 
     @cached_property
     def identifiers(self) -> BaseIdentifiers:
@@ -441,8 +458,9 @@ class BaseEntity(LogMixin, EventBase):
             entity_registry_enabled_default=self.entity_registry_enabled_default,
             enabled=self.enabled,
             primary=self.primary,
-            extra_state_attribute_names=frozenset(
-                self._attr_extra_state_attribute_names or ()
+            extra_state_attribute_names=(
+                frozenset(self._attr_extra_state_attribute_names or ())
+                or EMPTY_FROZENSET
             ),
             # Set by platform entities
             device_ieee=None,
@@ -527,7 +545,7 @@ class PlatformEntity(BaseEntity):
     """Class that represents a device-bound entity for a device platform."""
 
     # suffix to add to the unique_id of the entity. Used for multi
-    # entities using the same cluster handler/cluster id for the entity.
+    # entities using the same cluster.
     _unique_id_suffix: str | None = None
 
     _migrate_platform_unique_ids: tuple[tuple[UniqueIdMigration, str]] | None = None
@@ -680,11 +698,6 @@ class PlatformEntity(BaseEntity):
         )
 
     @property
-    def should_poll(self) -> bool:
-        """Return True if we need to poll for state changes."""
-        return False
-
-    @property
     def available(self) -> bool:
         """Return true if the device this entity belongs to is available."""
         return self.device.available
@@ -773,6 +786,20 @@ class ZclPlatformEntity(PlatformEntity):
     def cluster(self) -> zigpy.zcl.Cluster:
         """Return the ZCL cluster backing this entity."""
         return self._cluster
+
+    def _listen_to_attribute_events(
+        self, cluster: zigpy.zcl.Cluster, handler: Callable[[AttributeEvent], None]
+    ) -> None:
+        """Call `handler` for the attribute events of a cluster until removal."""
+        for event_type in (
+            AttributeReadEvent,
+            AttributeReportedEvent,
+            AttributeUpdatedEvent,
+            AttributeWrittenEvent,
+        ):
+            self._on_remove_callbacks.append(
+                cluster.on_event(event_type.event_type, handler)
+            )
 
     @property
     def group_member(self) -> bool:
