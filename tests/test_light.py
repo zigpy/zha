@@ -2868,9 +2868,6 @@ async def test_group_member_refresh_requested_during_refresh(
     zha_gateway.config.config.light_options.group_members_assume_state = False
 
     zha_gateway.coordinator_zha_device = coordinator
-    coordinator._zha_gateway = zha_gateway
-    device_light_1._zha_gateway = zha_gateway
-    device_light_2._zha_gateway = zha_gateway
 
     members = [
         GroupMemberReference(ieee=device_light_1.ieee, endpoint_id=1),
