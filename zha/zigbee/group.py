@@ -12,12 +12,7 @@ from typing import TYPE_CHECKING, Any
 import zigpy.exceptions
 from zigpy.types.named import EUI64
 
-from zha.application.platforms import (
-    BaseEntityState,
-    EntityStateChangedEvent,
-    PlatformEntity,
-    ZclPlatformEntity,
-)
+from zha.application.platforms import BaseEntityState, PlatformEntity, ZclPlatformEntity
 from zha.const import STATE_CHANGED
 from zha.mixins import LogMixin
 
@@ -97,7 +92,7 @@ class GroupMember(LogMixin):
         """Return the ZHA device for this group member."""
         return self._device
 
-    @cached_property
+    @property
     def member_info(self) -> GroupMemberInfo:
         """Get ZHA group info."""
         return GroupMemberInfo(
@@ -126,21 +121,9 @@ class GroupMember(LogMixin):
 
     async def async_remove_from_group(self) -> None:
         """Remove the device endpoint from the provided zigbee group."""
-        try:
-            await self._device.device.endpoints[self._endpoint_id].remove_from_group(
-                self._group.group_id
-            )
-        except (zigpy.exceptions.ZigbeeException, TimeoutError) as ex:
-            self.debug(
-                (
-                    "Failed to remove endpoint: %s for device '%s' from group: 0x%04x"
-                    " ex: %s"
-                ),
-                self._endpoint_id,
-                self._device.ieee,
-                self._group.group_id,
-                str(ex),
-            )
+        await self._device.async_remove_endpoint_from_group(
+            self._endpoint_id, self._group.group_id
+        )
 
     def log(self, level: int, msg: str, *args: Any, **kwargs: Any) -> None:
         """Log a message."""
@@ -202,7 +185,7 @@ class Group(LogMixin):
             if member_ieee in self._gateway.devices
         ]
 
-    @cached_property
+    @property
     def state(self) -> GroupInfo:
         """Get ZHA group info."""
         return GroupInfo(
@@ -229,42 +212,18 @@ class Group(LogMixin):
         """Register a group entity."""
         if group_entity.unique_id not in self._group_entities:
             self._group_entities[group_entity.unique_id] = group_entity
-            self._entity_unsubs[group_entity.unique_id] = group_entity.on_event(
-                STATE_CHANGED,
-                self._handle_maybe_update_group_members,
-            )
         self.update_entity_subscriptions()
 
     def unregister_group_entity(self, group_entity: GroupEntity) -> None:
         """Unregister a group entity."""
         if group_entity.unique_id in self._group_entities:
             self._group_entities.pop(group_entity.unique_id)
-            self._entity_unsubs.pop(group_entity.unique_id)()
-
-    def _handle_maybe_update_group_members(
-        self, event: EntityStateChangedEvent
-    ) -> None:
-        """Handle the maybe update group members event."""
-        self.gateway.async_create_task(self._maybe_update_group_members(event))
-
-    async def _maybe_update_group_members(self, event: EntityStateChangedEvent) -> None:
-        """Update the state of the entities that make up the group if they are marked as should poll."""
-        tasks = []
-        platform_entities = self.get_platform_entities(event.platform)
-        for platform_entity in platform_entities:
-            if platform_entity.should_poll:
-                tasks.append(platform_entity.async_update())
-        if tasks:
-            await asyncio.gather(*tasks)
 
     def clear_caches(self) -> None:
         """Clear cached properties."""
-        if hasattr(self, "all_member_entity_unique_ids"):
-            delattr(self, "all_member_entity_unique_ids")
-        if hasattr(self, "state"):
-            delattr(self, "state")
-        if hasattr(self, "members"):
-            delattr(self, "members")
+        # Not `hasattr()`, which would compute a property that isn't cached yet
+        for name in ("all_member_entity_unique_ids", "members"):
+            self.__dict__.pop(name, None)
 
     def update_entity_subscriptions(self) -> None:
         """Update the entity event subscriptions.
@@ -273,16 +232,13 @@ class Group(LogMixin):
         re-subscribes to the current member entities.  This ensures that
         after a device reinterview (where entities are destroyed and
         recreated with the same unique_id) the group tracks the new
-        entity objects.  Group entity subscriptions are preserved.
+        entity objects.
         """
         self.clear_caches()
 
-        # Unsubscribe all existing member entity subscriptions (but keep
-        # group entity subscriptions).
-        group_entity_ids = set(self._group_entities.keys())
-        for unsub_id in list(self._entity_unsubs.keys()):
-            if unsub_id not in group_entity_ids:
-                self._entity_unsubs.pop(unsub_id)()
+        # Unsubscribe all existing member entity subscriptions.
+        while self._entity_unsubs:
+            self._entity_unsubs.popitem()[1]()
 
         # Re-subscribe to all current member entities.
         for group_entity in self._group_entities.values():
