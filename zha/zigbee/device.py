@@ -1597,7 +1597,16 @@ class ZigbeeDevice(BaseDevice[ZigpyDevice]):
 
         if hasattr(self._zigpy_device, "apply_custom_configuration"):
             self.debug("applying quirks custom device configuration")
-            await self._zigpy_device.apply_custom_configuration()
+            # Like a failed bind or read below, this must not end the configuration:
+            # the device would be left without entities
+            try:
+                await self._zigpy_device.apply_custom_configuration()
+            except Exception:  # pylint: disable=broad-except
+                self.warning(
+                    "Failed to apply the custom configuration of the quirk,"
+                    " reconfigure the device to try it again",
+                    exc_info=True,
+                )
 
         self._discover_new_entities()
 
