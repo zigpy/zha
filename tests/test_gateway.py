@@ -1238,18 +1238,23 @@ async def test_reinterview_emits_firmware_version_change(
     )
     assert zha_device.firmware_version == "0x00000001"
 
-    # Home Assistant only listens to a replaced device from the full init event on
+    # Home Assistant moves its listener to a replaced device on the full init event
     events: list[DeviceFirmwareInfoUpdatedEvent] = []
     listening_to = zha_device
-    zha_device.on_event(DeviceFirmwareInfoUpdatedEvent.event_type, events.append)
+    disconnect = zha_device.on_event(
+        DeviceFirmwareInfoUpdatedEvent.event_type, events.append
+    )
 
     def connect(event: DeviceFullInitEvent) -> None:
-        nonlocal listening_to
+        nonlocal listening_to, disconnect
         device = zha_gateway.get_device(event.device_info.ieee)
         assert device is not None
         if device is not listening_to:
+            disconnect()
             listening_to = device
-            device.on_event(DeviceFirmwareInfoUpdatedEvent.event_type, events.append)
+            disconnect = device.on_event(
+                DeviceFirmwareInfoUpdatedEvent.event_type, events.append
+            )
 
     zha_gateway.on_event(ZHA_GW_MSG_DEVICE_FULL_INIT, connect)
 
