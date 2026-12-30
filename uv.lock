@@ -1999,7 +1999,7 @@ requires-dist = [
     { name = "zigpy", specifier = "==2.5.3" },
     { name = "zigpy-deconz", specifier = "==1.2.0" },
     { name = "zigpy-xbee", specifier = "==0.23.0" },
-    { name = "zigpy-zigate", specifier = "==0.14.0" },
+    { name = "zigpy-zigate", specifier = "==0.15.0" },
     { name = "zigpy-ziggurat", specifier = "==1.3.0" },
     { name = "zigpy-znp", specifier = "==1.2.0" },
 ]
@@ -2106,7 +2106,7 @@ wheels = [
 
 [[package]]
 name = "zigpy-zigate"
-version = "0.14.0"
+version = "0.15.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "gpiozero" },
@@ -2114,9 +2114,9 @@ dependencies = [
     { name = "voluptuous" },
     { name = "zigpy" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/e5/7f/85a5cb1c160d9f51de6ae0321df02fc32d13dc4b110f3102fdc728da680c/zigpy_zigate-0.14.0.tar.gz", hash = "sha256:517a1b615763db0e943586d089b9f9ff51ce49a46564dc8fe76d979093736629", size = 45175, upload-time = "2026-04-20T16:39:58.32Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/cf/77/0f48f56a4e81b957ffc53ba501e8496bbd11da992e4bd35dc867c29850f2/zigpy_zigate-0.15.0.tar.gz", hash = "sha256:1c9fef54cebf59a30df010748c8b47a41ebe55ecddaeaf720e73cf90465272f2", size = 45512, upload-time = "2026-12-30T04:15:39.185Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/43/13/bba1ebb8eeebd3714aa1bc032e7c3a638a52733ff07b6daa5f58c51842a9/zigpy_zigate-0.14.0-py3-none-any.whl", hash = "sha256:6258dafeb47f6d3b20d43a1d6c2d0f819b5a9e58545bb9d64af2b2b6f2d954d9", size = 40076, upload-time = "2026-04-20T16:39:57.411Z" },
+    { url = "https://files.pythonhosted.org/packages/18/04/78a18fd003f875082e679ac624ee8c8605297273e4911990adebc64a90a6/zigpy_zigate-0.15.0-py3-none-any.whl", hash = "sha256:744f44b95ba45511be332e177abe4b967066553d4ab87983e101ecac020fb8a2", size = 39899, upload-time = "2026-12-30T04:15:38.358Z" },
 ]
 
 [[package]]
