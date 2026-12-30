@@ -22,6 +22,7 @@ from zigpy.zcl.clusters.security import (
 )
 
 from zha.application import Platform
+from zha.application.helpers import raise_for_command_status
 from zha.application.platforms import (
     BaseEntityState,
     ClusterConfig,
@@ -182,12 +183,13 @@ class BaseZclSiren(BaseSiren, ZclPlatformEntity, ABC):
             strobe=Strobe.No_strobe,
             level=SirenLevel.High_level_sound,
         )
-        await self._cluster.start_warning(
+        result = await self._cluster.start_warning(
             warning=warning,
             warning_duration=5,
             strobe_duty_cycle=0,
             strobe_level=StrobeLevel.High_level_strobe,
         )
+        raise_for_command_status(result, "turn off siren")
         self._cancel_off_listener()
         self._attr_is_on = False
         self.maybe_emit_state_changed_event()
@@ -205,7 +207,8 @@ class BaseZclSiren(BaseSiren, ZclPlatformEntity, ABC):
             strobe=strobe,
             level=squawk_level,
         )
-        await self._cluster.squawk(squawk=squawk)
+        result = await self._cluster.squawk(squawk=squawk)
+        raise_for_command_status(result, "send siren squawk")
 
     def _async_set_off(self) -> None:
         """Set is_on to False and write HA state."""
@@ -311,12 +314,13 @@ class AdvancedSiren(BaseZclSiren):
             strobe=should_strobe,
             level=siren_level,
         )
-        await self._cluster.start_warning(
+        result = await self._cluster.start_warning(
             warning=warning,
             warning_duration=siren_duration,
             strobe_duty_cycle=duty_cycle,
             strobe_level=strobe_level,
         )
+        raise_for_command_status(result, "turn on siren")
         # Replace the previous off timer only once the command went out: a failed
         # command keeps it, and of overlapping calls the last one to finish wins
         self._cancel_off_listener()
@@ -375,12 +379,13 @@ class BasicSiren(BaseZclSiren):
             strobe=Strobe.No_strobe,
             level=SirenLevel.High_level_sound,
         )
-        await self._cluster.start_warning(
+        result = await self._cluster.start_warning(
             warning=warning,
             warning_duration=siren_duration,
             strobe_duty_cycle=0,
             strobe_level=StrobeLevel.High_level_strobe,
         )
+        raise_for_command_status(result, "turn on siren")
         # Replace the previous off timer only once the command went out: a failed
         # command keeps it, and of overlapping calls the last one to finish wins
         self._cancel_off_listener()

@@ -19,6 +19,7 @@ from zigpy.zcl.clusters.general import AnalogOutput, Basic, LevelControl
 from zigpy.zcl.clusters.hvac import Thermostat
 from zigpy.zcl.clusters.lighting import Ballast, Color
 from zigpy.zcl.clusters.measurement import OccupancySensing
+from zigpy.zcl.foundation import ZCLAttributeDef
 
 from zha.application import Platform
 from zha.application.helpers import safe_read, write_attributes_safe
@@ -49,6 +50,13 @@ if TYPE_CHECKING:
     from zha.zigbee.endpoint import Endpoint
 
 _LOGGER = logging.getLogger(__name__)
+
+# Range of the heat setpoint limits of thermostats without absolute limits, in 0.01 °C.
+# Multiples of the 0.5 °C step, so that stepping up from the minimum gives round values.
+DEFAULT_ABS_MIN_HEAT_SETPOINT = -27300
+DEFAULT_ABS_MAX_HEAT_SETPOINT = 32750
+
+INT16_NON_VALUE = -0x8000
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -409,7 +417,7 @@ class AqaraMotionDetectionInterval(NumberConfigurationEntity):
 
     _unique_id_suffix = "detection_interval"
     _attr_native_min_value: float = 2
-    _attr_native_max_value: float = 65535
+    _attr_native_max_value: float = 0xFE  # uint8, 0xFF is its non-value
     _attribute_name = "detection_interval"
     _attr_translation_key: str = "detection_interval"
     _cluster_id = AQARA_OPPLE_CLUSTER
@@ -1042,18 +1050,20 @@ class ZCLHeatSetpointLimitEntity(ZCLTemperatureEntity):
     def recompute_capabilities(self) -> None:
         """Recompute capabilities."""
         super().recompute_capabilities()
-        self._attr_native_min_value = (
-            self._cluster.get(
-                Thermostat.AttributeDefs.abs_min_heat_setpoint_limit.name, -27315
-            )
-            * self._multiplier
-        )
-        self._attr_native_max_value = (
-            self._cluster.get(
-                Thermostat.AttributeDefs.abs_max_heat_setpoint_limit.name, 0x7FFF
-            )
-            * self._multiplier
-        )
+        abs_min = self._limit(Thermostat.AttributeDefs.abs_min_heat_setpoint_limit)
+        abs_max = self._limit(Thermostat.AttributeDefs.abs_max_heat_setpoint_limit)
+        if abs_min is None:
+            abs_min = DEFAULT_ABS_MIN_HEAT_SETPOINT
+        if abs_max is None:
+            abs_max = DEFAULT_ABS_MAX_HEAT_SETPOINT
+
+        self._attr_native_min_value = abs_min * self._multiplier
+        self._attr_native_max_value = abs_max * self._multiplier
+
+    def _limit(self, attribute: ZCLAttributeDef) -> int | None:
+        """Return a cached limit, or `None` if it is missing or the non-value."""
+        value = self._cluster.get(attribute.name)
+        return None if value == INT16_NON_VALUE else value
 
 
 @register_entity(Thermostat.cluster_id)
@@ -1076,12 +1086,15 @@ class MaxHeatSetpointLimit(ZCLHeatSetpointLimitEntity):
     def recompute_capabilities(self) -> None:
         """Recompute capabilities."""
         super().recompute_capabilities()
-        self._attr_native_min_value = (
-            self._cluster.get(
-                Thermostat.AttributeDefs.min_heat_setpoint_limit.name, -27315
+        limit = self._limit(Thermostat.AttributeDefs.min_heat_setpoint_limit)
+        if limit is not None:
+            self._attr_native_min_value = limit * self._multiplier
+
+        # Some devices send an absolute limit that leaves no value to choose
+        if self._attr_native_max_value < self._attr_native_min_value:
+            self._attr_native_max_value = (
+                DEFAULT_ABS_MAX_HEAT_SETPOINT * self._multiplier
             )
-            * self._multiplier
-        )
 
 
 @register_entity(Thermostat.cluster_id)
@@ -1104,12 +1117,15 @@ class MinHeatSetpointLimit(ZCLHeatSetpointLimitEntity):
     def recompute_capabilities(self) -> None:
         """Recompute capabilities."""
         super().recompute_capabilities()
-        self._attr_native_max_value = (
-            self._cluster.get(
-                Thermostat.AttributeDefs.max_heat_setpoint_limit.name, 0x7FFF
+        limit = self._limit(Thermostat.AttributeDefs.max_heat_setpoint_limit)
+        if limit is not None:
+            self._attr_native_max_value = limit * self._multiplier
+
+        # Some devices send an absolute limit that leaves no value to choose
+        if self._attr_native_min_value > self._attr_native_max_value:
+            self._attr_native_min_value = (
+                DEFAULT_ABS_MIN_HEAT_SETPOINT * self._multiplier
             )
-            * self._multiplier
-        )
 
 
 @register_entity(Thermostat.cluster_id)

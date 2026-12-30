@@ -93,7 +93,6 @@ class BaseDeviceTracker(PlatformEntity, ABC):
 class DeviceScannerEntity(BaseDeviceTracker, ZclPlatformEntity):
     """Represent a tracked device."""
 
-    _attr_should_poll = True  # BaseZhaEntity defaults to False
     _attr_fallback_name: str = "Device scanner"
     __polling_interval: int
 
@@ -148,7 +147,6 @@ class DeviceScannerEntity(BaseDeviceTracker, ZclPlatformEntity):
         ]
         self._connected: bool = False
         self._keepalive_interval: int = 60
-        self._should_poll: bool = True
         self._battery_level: float | None = None
 
     def on_add(self) -> None:

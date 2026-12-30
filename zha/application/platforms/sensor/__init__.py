@@ -983,6 +983,14 @@ class AggregatedClusterPoller(VirtualEntity):
 
                 attrs.add(attr_name)
 
+            # The entity's own value is polled even without a reporting config: ZCL
+            # doesn't require some attributes, such as the power factor, to be reportable
+            if (
+                isinstance(entity._attribute_name, str)
+                and entity._attribute_name not in scaling_attrs
+            ):
+                attrs.add(entity._attribute_name)
+
         if not attrs:
             return
 

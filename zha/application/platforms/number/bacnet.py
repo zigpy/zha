@@ -315,7 +315,7 @@ BACNET_UNITS_TO_HA_UNITS = {
     BacnetUnit.WATT_HOURS: UnitOfEnergy.WATT_HOUR,
     BacnetUnit.KILOWATT_HOURS: UnitOfEnergy.KILO_WATT_HOUR,
     BacnetUnit.BTUS: "BTU",
-    BacnetUnit.THERMS: "therm",
+    BacnetUnit.THERMS: UnitOfEnergy.THERM,
     BacnetUnit.TON_HOURS: "ton·h",
     BacnetUnit.JOULES_PER_KILOGRAM_DRY_AIR: "J/kg",
     BacnetUnit.BTUS_PER_POUND_DRY_AIR: "BTU/lb",
