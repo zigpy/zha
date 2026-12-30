@@ -4,15 +4,9 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 import dataclasses
-from typing import TYPE_CHECKING, Any, Literal, cast
+from typing import TYPE_CHECKING, Any, cast
 
-from zigpy.zcl import (
-    AttributeReadEvent,
-    AttributeReportedEvent,
-    AttributeUpdatedEvent,
-    AttributeWrittenEvent,
-    ReportingConfig,
-)
+from zigpy.zcl import ReportingConfig
 from zigpy.zcl.clusters.closures import (
     DoorLock as DoorLockCluster,
     LockState as ZclLockState,
@@ -23,6 +17,7 @@ from zha.application import Platform
 from zha.application.helpers import safe_read
 from zha.application.platforms import (
     AttrConfig,
+    AttributeEvent,
     BaseEntityState,
     ClusterConfig,
     ClusterMatch,
@@ -117,17 +112,7 @@ class DoorLock(BaseLock, ZclPlatformEntity):
     def on_add(self) -> None:
         """Run when entity is added."""
         super().on_add()
-        for event_type in (
-            AttributeReadEvent,
-            AttributeReportedEvent,
-            AttributeUpdatedEvent,
-            AttributeWrittenEvent,
-        ):
-            self._on_remove_callbacks.append(
-                self._cluster.on_event(
-                    event_type.event_type, self.handle_attribute_updated
-                )
-            )
+        self._listen_to_attribute_events(self._cluster, self.handle_attribute_updated)
 
     @property
     def is_locked(self) -> bool:
@@ -201,13 +186,7 @@ class DoorLock(BaseLock, ZclPlatformEntity):
         self._raise_on_failure(f"clear user code at slot {code_slot}", result)
         self.debug("User code at slot %s cleared", code_slot)
 
-    def handle_attribute_updated(
-        self,
-        event: AttributeReadEvent
-        | AttributeReportedEvent
-        | AttributeUpdatedEvent
-        | AttributeWrittenEvent,
-    ) -> None:
+    def handle_attribute_updated(self, event: AttributeEvent) -> None:
         """Handle state update from the door-lock cluster."""
         if event.attribute_id != DoorLockCluster.AttributeDefs.lock_state.id:
             return
@@ -232,7 +211,10 @@ class DoorLock(BaseLock, ZclPlatformEntity):
     def restore_external_state_attributes(
         self,
         *,
-        state: Literal["locked", "unlocked"] | None,
+        state: str | None,
     ) -> None:
         """Restore extra state attributes that are stored outside of the ZCL cache."""
-        self._state = state
+        # Home Assistant restores its last state, which can also be "unavailable":
+        # only a locked or unlocked state replaces the one from the attribute cache
+        if state in (STATE_LOCKED, STATE_UNLOCKED):
+            self._state = state

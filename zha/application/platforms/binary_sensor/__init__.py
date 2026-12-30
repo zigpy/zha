@@ -9,13 +9,7 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 from zigpy.profiles import zha, zll
-from zigpy.zcl import (
-    AttributeReadEvent,
-    AttributeReportedEvent,
-    AttributeUpdatedEvent,
-    AttributeWrittenEvent,
-    ReportingConfig,
-)
+from zigpy.zcl import ReportingConfig
 from zigpy.zcl.clusters.general import BinaryInput as BinaryInputCluster, OnOff
 from zigpy.zcl.clusters.hvac import Thermostat
 from zigpy.zcl.clusters.measurement import OccupancySensing
@@ -25,6 +19,7 @@ from zha.application import Platform
 from zha.application.helpers import safe_read
 from zha.application.platforms import (
     AttrConfig,
+    AttributeEvent,
     BaseEntityState,
     ClusterConfig,
     ClusterMatch,
@@ -39,7 +34,6 @@ from zha.application.platforms.binary_sensor.const import (
     BinarySensorDeviceClass,
 )
 from zha.application.platforms.const import (
-    IKEA_AIR_PURIFIER_CLUSTER,
     SMARTTHINGS_ACCELERATION_CLUSTER,
     TUYA_MANUFACTURER_CLUSTER,
 )
@@ -123,17 +117,7 @@ class BinarySensor(BaseBinarySensor, ZclPlatformEntity):
     def on_add(self) -> None:
         """Run when entity is added."""
         super().on_add()
-        for event_type in (
-            AttributeReadEvent,
-            AttributeReportedEvent,
-            AttributeUpdatedEvent,
-            AttributeWrittenEvent,
-        ):
-            self._on_remove_callbacks.append(
-                self._cluster.on_event(
-                    event_type.event_type, self.handle_attribute_updated
-                )
-            )
+        self._listen_to_attribute_events(self._cluster, self.handle_attribute_updated)
 
     @property
     def is_on(self) -> bool:
@@ -145,13 +129,7 @@ class BinarySensor(BaseBinarySensor, ZclPlatformEntity):
             return self._attribute_converter(raw_state)
         return self.parse(raw_state)
 
-    def handle_attribute_updated(
-        self,
-        event: AttributeReadEvent
-        | AttributeReportedEvent
-        | AttributeUpdatedEvent
-        | AttributeWrittenEvent,
-    ) -> None:
+    def handle_attribute_updated(self, event: AttributeEvent) -> None:
         """Handle attribute updates from the cluster."""
         if self._attribute_name is None or self._attribute_name != event.attribute_name:
             return
@@ -499,21 +477,12 @@ class FrostLock(BinarySensor):
         manufacturers=frozenset({"_TZE200_htnnfasr"}),
     )
 
-
-@register_entity(IKEA_AIR_PURIFIER_CLUSTER)
-class ReplaceFilter(BinarySensor):
-    """ZHA BinarySensor."""
-
-    _attribute_name = "replace_filter"
-    _unique_id_suffix = "replace_filter"
-    _attr_device_class: BinarySensorDeviceClass = BinarySensorDeviceClass.PROBLEM
-    _attr_entity_category: EntityCategory = EntityCategory.DIAGNOSTIC
-    _attr_translation_key: str = "replace_filter"
-    _cluster_id = IKEA_AIR_PURIFIER_CLUSTER
-
-    _cluster_match = ClusterMatch(
-        server_clusters=frozenset({IKEA_AIR_PURIFIER_CLUSTER}),
-    )
+    @staticmethod
+    def parse(value: bool | int) -> bool:
+        """Parse the raw attribute into a bool state."""
+        # The attribute is True while the frost guard is active and irrigation is
+        # locked, but the LOCK device class is on when unlocked
+        return not value
 
 
 @register_entity(AQARA_OPPLE_CLUSTER)

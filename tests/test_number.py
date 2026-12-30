@@ -9,7 +9,7 @@ from zigpy.exceptions import ZigbeeException
 from zigpy.profiles import zha
 import zigpy.types
 from zigpy.typing import UNDEFINED
-from zigpy.zcl.clusters import general, lighting
+from zigpy.zcl.clusters import general, hvac, lighting
 import zigpy.zdo.types as zdo_t
 
 from tests.common import (
@@ -22,6 +22,7 @@ from tests.common import (
     join_zigpy_device,
     send_attributes_report,
     update_attribute_cache,
+    zigpy_device_from_json,
 )
 from zha.application import Platform
 from zha.application.gateway import Gateway
@@ -150,12 +151,16 @@ async def test_number(
 
     # change value from device
     assert cluster.read_attributes.call_count == 2
-    await send_attributes_report(zha_gateway, cluster, {0x0055: 15})
+    await send_attributes_report(
+        zha_gateway, cluster, {general.AnalogOutput.AttributeDefs.present_value: 15}
+    )
     await zha_gateway.async_block_till_done()
     assert entity.state.native_value == 15.0
 
     # update value from device
-    await send_attributes_report(zha_gateway, cluster, {0x0055: 20})
+    await send_attributes_report(
+        zha_gateway, cluster, {general.AnalogOutput.AttributeDefs.present_value: 20}
+    )
     await zha_gateway.async_block_till_done()
     assert entity.state.native_value == 20.0
 
@@ -550,7 +555,7 @@ async def test_level_control_number(
     await send_attributes_report(
         zha_gateway,
         level_control_cluster,
-        {level_control_cluster.attributes_by_name[attr].id: initial_value},
+        {level_control_cluster.attributes_by_name[attr]: initial_value},
     )
     await zha_gateway.async_block_till_done()
     assert entity.state.native_value == initial_value
@@ -653,7 +658,225 @@ async def test_color_number(
     await send_attributes_report(
         zha_gateway,
         color_cluster,
-        {color_cluster.attributes_by_name[attr].id: initial_value},
+        {color_cluster.attributes_by_name[attr]: initial_value},
     )
     await zha_gateway.async_block_till_done()
     assert entity.state.native_value == initial_value
+
+
+@pytest.mark.parametrize(
+    ("color_capabilities", "supported"),
+    [
+        (lighting.Color.ColorCapabilities(0), False),
+        (
+            lighting.Color.ColorCapabilities.Hue_and_saturation
+            | lighting.Color.ColorCapabilities.XY_attributes,
+            False,
+        ),
+        (
+            lighting.Color.ColorCapabilities.XY_attributes
+            | lighting.Color.ColorCapabilities.Color_temperature,
+            True,
+        ),
+        # Unsupported attribute
+        (None, True),
+    ],
+)
+async def test_start_up_color_temperature_capabilities(
+    zha_gateway: Gateway,
+    color_capabilities: lighting.Color.ColorCapabilities | None,
+    supported: bool,
+) -> None:
+    """Test the start-up color temperature number needs color temperature support."""
+    light = await light_mock(zha_gateway)
+    color_cluster = light.endpoints[1].light_color
+    color_cluster.PLUGGED_ATTR_READS = {"start_up_color_temperature": 500}
+    if color_capabilities is None:
+        color_cluster.add_unsupported_attribute(
+            lighting.Color.AttributeDefs.color_capabilities
+        )
+    else:
+        color_cluster.PLUGGED_ATTR_READS["color_capabilities"] = color_capabilities
+    zha_device = await join_zigpy_device(zha_gateway, light)
+
+    unique_id = f"{light.ieee}-1-768-start_up_color_temperature"
+    assert ((Platform.NUMBER, unique_id) in zha_device.platform_entities) is supported
+
+
+async def test_heat_setpoint_limit_ranges_follow_each_other(
+    zha_gateway: Gateway,
+) -> None:
+    """Test the min/max heat setpoint limit ranges follow the other limit."""
+    zigpy_device = create_mock_zigpy_device(
+        zha_gateway,
+        {
+            1: {
+                SIG_EP_PROFILE: zha.PROFILE_ID,
+                SIG_EP_TYPE: zha.DeviceType.THERMOSTAT,
+                SIG_EP_INPUT: [general.Basic.cluster_id, hvac.Thermostat.cluster_id],
+                SIG_EP_OUTPUT: [],
+            }
+        },
+    )
+    thermostat = zigpy_device.endpoints[1].thermostat
+    thermostat.PLUGGED_ATTR_READS = {
+        "abs_min_heat_setpoint_limit": 500,
+        "abs_max_heat_setpoint_limit": 3500,
+        "min_heat_setpoint_limit": 700,
+        "max_heat_setpoint_limit": 3000,
+    }
+    update_attribute_cache(thermostat)
+    zha_device = await join_zigpy_device(zha_gateway, zigpy_device)
+
+    min_limit = get_entity(
+        zha_device, platform=Platform.NUMBER, qualifier="min_heat_setpoint_limit"
+    )
+    max_limit = get_entity(
+        zha_device, platform=Platform.NUMBER, qualifier="max_heat_setpoint_limit"
+    )
+    assert min_limit.state.native_min_value == 5.0
+    assert min_limit.state.native_max_value == 30.0
+    assert max_limit.state.native_min_value == 7.0
+    assert max_limit.state.native_max_value == 35.0
+
+    # Writing one limit moves the bound of the other one
+    await min_limit.async_set_native_value(16.0)
+    await zha_gateway.async_block_till_done()
+    assert min_limit.state.native_value == 16.0
+    assert max_limit.state.native_min_value == 16.0
+
+    # So does a value reported by the device
+    await send_attributes_report(
+        zha_gateway,
+        thermostat,
+        {hvac.Thermostat.AttributeDefs.max_heat_setpoint_limit.id: 2200},
+    )
+    await zha_gateway.async_block_till_done()
+    assert max_limit.state.native_value == 22.0
+    assert min_limit.state.native_max_value == 22.0
+
+    # The absolute limits still apply if they leave a single value
+    await max_limit.async_set_native_value(35.0)
+    await min_limit.async_set_native_value(35.0)
+    await zha_gateway.async_block_till_done()
+    assert max_limit.state.native_min_value == 35.0
+    assert max_limit.state.native_max_value == 35.0
+
+
+@pytest.mark.parametrize(
+    "limits",
+    [
+        # Not supported
+        {},
+        # Non-values
+        {
+            "abs_min_heat_setpoint_limit": -32768,
+            "abs_max_heat_setpoint_limit": -32768,
+        },
+        # Aqara W500 (lumi.airrtc.aeu001)
+        {"abs_min_heat_setpoint_limit": 0, "abs_max_heat_setpoint_limit": 100},
+        {"abs_min_heat_setpoint_limit": 4000, "abs_max_heat_setpoint_limit": 5000},
+    ],
+)
+async def test_heat_setpoint_limit_unusable_absolute_limits(
+    zha_gateway: Gateway, limits: dict[str, int]
+) -> None:
+    """Test the limits can be set if the absolute limits leave no range."""
+    zigpy_device = create_mock_zigpy_device(
+        zha_gateway,
+        {
+            1: {
+                SIG_EP_PROFILE: zha.PROFILE_ID,
+                SIG_EP_TYPE: zha.DeviceType.THERMOSTAT,
+                SIG_EP_INPUT: [general.Basic.cluster_id, hvac.Thermostat.cluster_id],
+                SIG_EP_OUTPUT: [],
+            }
+        },
+    )
+    thermostat = zigpy_device.endpoints[1].thermostat
+    thermostat.PLUGGED_ATTR_READS = {
+        "min_heat_setpoint_limit": 500,
+        "max_heat_setpoint_limit": 3500,
+        **limits,
+    }
+    update_attribute_cache(thermostat)
+    zha_device = await join_zigpy_device(zha_gateway, zigpy_device)
+
+    for qualifier, value in (
+        ("min_heat_setpoint_limit", 5.0),
+        ("max_heat_setpoint_limit", 35.0),
+    ):
+        state = get_entity(
+            zha_device, platform=Platform.NUMBER, qualifier=qualifier
+        ).state
+        assert state.native_value == value
+        assert state.native_min_value < value < state.native_max_value
+        # Stepping from the minimum reaches the value
+        assert (value - state.native_min_value) % state.native_step == 0
+
+
+@pytest.mark.parametrize(
+    ("engineering_units", "unit"),
+    [
+        (20, "BTU"),  # BTUs
+        (41, "ton"),  # tons
+        (90, "°"),  # degrees-angular
+        (117, "BTU/lb"),  # BTUs-per-pound
+        (136, "L/h"),  # liters-per-hour
+        (137, "kWh/m²"),  # kilowatt-hours-per-square-meter
+        (138, "kWh/ft²"),  # kilowatt-hours-per-square-foot
+        (161, "mm/s"),  # millimeters-per-second
+        (200, "dBmV"),  # decibels-millivolt
+        (201, "dBV"),  # decibels-volt
+        (246, "A²·h"),  # ampere-square-hours
+    ],
+)
+async def test_number_engineering_units(
+    zha_gateway: Gateway,
+    engineering_units: int,
+    unit: str,
+) -> None:
+    """Test the BACnet engineering units are shown as the unit they name."""
+    zigpy_analog_output_device = create_mock_zigpy_device(
+        zha_gateway, ZIGPY_ANALOG_OUTPUT_DEVICE
+    )
+    cluster: general.AnalogOutput = zigpy_analog_output_device.endpoints.get(
+        1
+    ).analog_output
+    cluster.PLUGGED_ATTR_READS = {
+        "max_present_value": 100.0,
+        "min_present_value": 0.0,
+        "engineering_units": engineering_units,
+        "present_value": 50.0,
+    }
+    update_attribute_cache(cluster)
+
+    zha_device = await join_zigpy_device(zha_gateway, zigpy_analog_output_device)
+    entity: PlatformEntity = get_entity(zha_device, platform=Platform.NUMBER)
+
+    assert entity.state.native_unit_of_measurement == unit
+
+
+@pytest.mark.parametrize(
+    "file_name",
+    [
+        "lumi-lumi-motion-ac02.json",
+        "lumi-lumi-motion-agl04-0x00000019.json",
+    ],
+)
+async def test_aqara_motion_detection_interval_range(
+    zha_gateway: Gateway, file_name: str
+) -> None:
+    """Test the whole detection interval range fits the device's uint8 attribute."""
+    zigpy_device = await zigpy_device_from_json(
+        zha_gateway.application_controller, f"tests/data/devices/{file_name}"
+    )
+    zha_device = await join_zigpy_device(zha_gateway, zigpy_device)
+    entity = get_entity(
+        zha_device, platform=Platform.NUMBER, qualifier="detection_interval"
+    )
+
+    for value in (entity.state.native_min_value, entity.state.native_max_value):
+        await entity.async_set_native_value(value)
+        await zha_gateway.async_block_till_done()
+        assert entity.state.native_value == value
