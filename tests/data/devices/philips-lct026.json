@@ -360,7 +360,7 @@
         "unique_id": "ab:cd:ef:12:ea:c8:c2:fd-11",
         "migrate_unique_ids": [],
         "platform": "light",
-        "class_name": "HueLight",
+        "class_name": "Light",
         "translation_key": "light",
         "translation_placeholders": null,
         "device_class": null,

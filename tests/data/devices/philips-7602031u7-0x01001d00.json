@@ -402,7 +402,7 @@
         "unique_id": "00:17:88:01:0b:4b:51:fc-11",
         "migrate_unique_ids": [],
         "platform": "light",
-        "class_name": "HueLight",
+        "class_name": "Light",
         "translation_key": "light",
         "translation_placeholders": null,
         "device_class": null,
