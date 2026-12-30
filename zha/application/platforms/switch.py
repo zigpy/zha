@@ -628,9 +628,10 @@ class DeviceValueSwitch(DeviceValueEntity, BaseSwitch):
     def is_on(self) -> bool:
         """Return if the switch is on.
 
-        As for an attribute, an absent value is off and `on_value` 1 compares by
-        truth, so a stored `true` is on. The store is untyped at rest, so a value that
-        is not an int (or a bool) is off too.
+        As for an attribute, an absent value is off, and with the default on and off
+        values (1 and 0) any other value is on. With other values, only `on_value` is
+        on. The store is untyped at rest, so a value that is not an int (or a bool) is
+        off too.
         """
         value = self._get_value()
 
@@ -638,7 +639,7 @@ class DeviceValueSwitch(DeviceValueEntity, BaseSwitch):
             if value is not None:
                 self.debug("Cannot show value %r", value)
             is_on = False
-        elif self._on_value != 1:
+        elif self._on_value != 1 or self._off_value != 0:
             is_on = value == self._on_value
         else:
             is_on = bool(value)

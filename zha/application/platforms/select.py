@@ -412,12 +412,16 @@ class DeviceValueSelect(BaseSelectEntity, DeviceValueEntity):
             return None
 
         try:
-            option = self._enum(value)
+            option = self._enum(value).name.replace("_", " ")
         except (LookupError, TypeError, ValueError):
+            option = None
+
+        # zigpy's enums make up an `undefined_0x..` member for an unknown value
+        if option not in self._attr_options:
             self.debug("Cannot show value %r", value)
             return None
 
-        return option.name.replace("_", " ")
+        return option
 
     async def async_select_option(self, option: str) -> None:
         """Change the selected option."""

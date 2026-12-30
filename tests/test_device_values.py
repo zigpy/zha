@@ -8,6 +8,7 @@ import pytest
 from zhaquirks.builder import QuirkBuilder
 from zigpy.device import Device as ZigpyDevice
 import zigpy.profiles.zha
+import zigpy.types as t
 from zigpy.zcl.clusters import general
 
 from tests.common import (
@@ -48,6 +49,13 @@ class Mode(enum.IntEnum):
 def _as_stored(value: Any) -> Any:
     """Read a value as stored, as Tuya device values are."""
     return value
+
+
+class ZigpyMode(t.enum8):
+    """Mode of the test device, as a zigpy enum."""
+
+    Click = 0
+    Long_press = 1
 
 
 DOWN_MOVEMENT = device_value("down_movement", _as_stored)
@@ -410,6 +418,28 @@ async def test_device_value_switch_options(zha_gateway: Gateway) -> None:
     await entity.on_remove()
 
 
+async def test_device_value_switch_non_zero_off_value(zha_gateway: Gateway) -> None:
+    """A switch that is on at 1 is off at an off value that is not 0."""
+    zha_device = await _join_device(zha_gateway)
+    value = device_value("led", int)
+    entity = DeviceValueSwitch(
+        zha_device,
+        unique_id=str(zha_device.ieee),
+        unique_id_suffix="led",
+        value=value,
+        off_value=2,
+        translation_key="led",
+    )
+
+    await entity.async_turn_on()
+    assert zha_device.device.store[value] == 1
+    assert entity.state.is_on is True
+
+    await entity.async_turn_off()
+    assert zha_device.device.store[value] == 2
+    assert entity.state.is_on is False
+
+
 async def test_device_value_select(zha_gateway: Gateway) -> None:
     """A select shows a device value as an enum member and writes members."""
     zha_device = await _join_device(zha_gateway)
@@ -434,6 +464,20 @@ async def test_device_value_select(zha_gateway: Gateway) -> None:
     for value in (5, "x", [1]):
         _set_raw(zha_device, MODE, value)
         assert entity.state.current_option is None
+
+    # Also for zigpy's enums, which make up a member for an unknown value
+    zigpy_enum_select = DeviceValueSelect(
+        zha_device,
+        unique_id=str(zha_device.ieee),
+        unique_id_suffix="zigpy_enum",
+        value=MODE,
+        enum=ZigpyMode,
+        translation_key="mode",
+    )
+    _set_raw(zha_device, MODE, 1)
+    assert zigpy_enum_select.state.current_option == "Long press"
+    _set_raw(zha_device, MODE, 5)
+    assert zigpy_enum_select.state.current_option is None
 
     # An option that is not a member is refused with an error Home Assistant shows
     with pytest.raises(ZHAException, match="Invalid option"):
