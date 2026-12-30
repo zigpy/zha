@@ -512,7 +512,7 @@
         "native_max_value": 30,
         "native_min_value": 5,
         "native_step": 0.1,
-        "native_unit_of_measurement": null
+        "native_unit_of_measurement": "\u00b0C"
       }
     ],
     "select": [

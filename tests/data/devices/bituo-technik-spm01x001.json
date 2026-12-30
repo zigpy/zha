@@ -7,8 +7,8 @@
   "friendly_manufacturer": "BITUO TECHNIK",
   "friendly_model": "SPM01X001",
   "name": "BITUO TECHNIK SPM01X001",
-  "quirk_applied": false,
-  "quirk_class": "zigpy.device.ZigbeeDevice",
+  "quirk_applied": true,
+  "quirk_class": "zhaquirks.bituo.spm01:(BITUO TECHNIK / SPM01X001)",
   "exposes_features": [],
   "manufacturer_code": 4630,
   "power_source": "Mains",
@@ -162,7 +162,7 @@
               "id": "0x0605",
               "name": "ac_power_divisor",
               "zcl_type": "uint16",
-              "value": 1000
+              "value": 1
             },
             {
               "id": "0x0604",
@@ -183,6 +183,18 @@
               "unsupported": true
             },
             {
+              "id": "0x090b",
+              "name": "active_power_ph_b",
+              "zcl_type": "int16",
+              "unsupported": true
+            },
+            {
+              "id": "0x0a0b",
+              "name": "active_power_ph_c",
+              "zcl_type": "int16",
+              "unsupported": true
+            },
+            {
               "id": "0x050f",
               "name": "apparent_power",
               "zcl_type": "uint16",
@@ -193,6 +205,18 @@
               "name": "power_factor",
               "zcl_type": "int8",
               "value": 100
+            },
+            {
+              "id": "0x0910",
+              "name": "power_factor_ph_b",
+              "zcl_type": "int8",
+              "unsupported": true
+            },
+            {
+              "id": "0x0a10",
+              "name": "power_factor_ph_c",
+              "zcl_type": "int8",
+              "unsupported": true
             },
             {
               "id": "0x050e",
@@ -213,6 +237,18 @@
               "unsupported": true
             },
             {
+              "id": "0x0908",
+              "name": "rms_current_ph_b",
+              "zcl_type": "uint16",
+              "unsupported": true
+            },
+            {
+              "id": "0x0a08",
+              "name": "rms_current_ph_c",
+              "zcl_type": "uint16",
+              "unsupported": true
+            },
+            {
               "id": "0x0505",
               "name": "rms_voltage",
               "zcl_type": "uint16",
@@ -225,10 +261,22 @@
               "unsupported": true
             },
             {
+              "id": "0x0905",
+              "name": "rms_voltage_ph_b",
+              "zcl_type": "uint16",
+              "unsupported": true
+            },
+            {
+              "id": "0x0a05",
+              "name": "rms_voltage_ph_c",
+              "zcl_type": "uint16",
+              "unsupported": true
+            },
+            {
               "id": "0x0304",
               "name": "total_active_power",
               "zcl_type": "int32",
-              "value": 0
+              "unsupported": true
             },
             {
               "id": "0x0306",
@@ -617,36 +665,6 @@
         "measurement_type": null,
         "max_value": null,
         "max_attribute_name": "rms_voltage_max"
-      },
-      {
-        "fallback_name": null,
-        "unique_id": "ab:cd:ef:12:8d:c2:0c:51-1-2820-total_active_power",
-        "migrate_unique_ids": [],
-        "platform": "sensor",
-        "class_name": "ElectricalMeasurementTotalActivePower",
-        "translation_key": "total_active_power",
-        "translation_placeholders": null,
-        "device_class": "power",
-        "state_class": "measurement",
-        "entity_category": null,
-        "entity_registry_enabled_default": true,
-        "enabled": true,
-        "primary": false,
-        "extra_state_attribute_names": [
-          "active_power_max",
-          "measurement_type"
-        ],
-        "device_ieee": "ab:cd:ef:12:8d:c2:0c:51",
-        "endpoint_id": 1,
-        "available": true,
-        "child_device_id": null,
-        "group_id": null,
-        "native_value": 0.0,
-        "suggested_display_precision": 1,
-        "unit": "W",
-        "measurement_type": null,
-        "max_value": null,
-        "max_attribute_name": "active_power_max"
       }
     ],
     "update": [
