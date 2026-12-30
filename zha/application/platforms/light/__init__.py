@@ -1312,6 +1312,13 @@ class HueLight(Light):
         feature_priority=(PlatformFeatureGroup.LIGHT_OR_SWITCH_OR_SHADE, 1),
     )
 
+    # `periodic` reads the interval when the method is defined, so the inherited
+    # method would use the interval of `Light`
+    @periodic(_REFRESH_INTERVAL)
+    async def _refresh(self) -> None:
+        """Call async_get_state at an interval."""
+        await self.async_update()
+
 
 @register_entity(OnOff.cluster_id)
 class ForceOnLight(Light):

@@ -32,6 +32,7 @@ from tests.common import (
 from zha.application import Platform
 from zha.application.gateway import Gateway
 from zha.application.platforms import GroupEntity, PlatformEntity
+from zha.application.platforms.light import HueLight, Light
 from zha.application.platforms.light.const import FLASH_EFFECTS, ColorMode, FlashMode
 from zha.zigbee.device import Device
 from zha.zigbee.group import Group, GroupMemberReference
@@ -333,6 +334,49 @@ async def test_light_refresh(
     await zha_gateway.async_block_till_done()
     assert on_off_cluster.read_attributes.call_count > read_call_count
     assert on_off_cluster.read_attributes.await_count > read_await_count
+    assert bool(entity.state.on) is True
+
+
+@pytest.mark.parametrize(
+    ("manufacturer", "entity_type", "min_interval", "max_interval"),
+    [
+        ("Philips", HueLight, 180, 300),
+        ("Signify Netherlands B.V.", HueLight, 180, 300),
+        ("FakeManufacturer", Light, 2700, 4500),
+    ],
+)
+async def test_light_refresh_interval(
+    zha_gateway: Gateway,
+    manufacturer: str,
+    entity_type: type[Light],
+    min_interval: int,
+    max_interval: int,
+) -> None:
+    """Test that Hue lights are polled more often than other lights."""
+    zigpy_device = create_mock_zigpy_device(
+        zha_gateway, LIGHT_ON_OFF, manufacturer=manufacturer
+    )
+    on_off_cluster = zigpy_device.endpoints[1].on_off
+    on_off_cluster.PLUGGED_ATTR_READS = {"on_off": 0}
+    zha_device = await join_zigpy_device(zha_gateway, zigpy_device)
+
+    entity = get_entity(zha_device, platform=Platform.LIGHT)
+    assert type(entity) is entity_type
+    assert bool(entity.state.on) is False
+
+    on_off_cluster.read_attributes.reset_mock()
+    on_off_cluster.PLUGGED_ATTR_READS = {"on_off": 1}
+
+    # not polled before the shortest interval
+    await asyncio.sleep(min_interval - 10)
+    await zha_gateway.async_block_till_done()
+    assert on_off_cluster.read_attributes.call_count == 0
+    assert bool(entity.state.on) is False
+
+    # polled by the end of the longest interval
+    await asyncio.sleep(max_interval - min_interval + 20)
+    await zha_gateway.async_block_till_done()
+    assert on_off_cluster.read_attributes.call_count >= 1
     assert bool(entity.state.on) is True
 
 
