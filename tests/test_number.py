@@ -755,6 +755,65 @@ async def test_heat_setpoint_limit_ranges_follow_each_other(
     assert max_limit.state.native_value == 22.0
     assert min_limit.state.native_max_value == 22.0
 
+    # The absolute limits still apply if they leave a single value
+    await max_limit.async_set_native_value(35.0)
+    await min_limit.async_set_native_value(35.0)
+    await zha_gateway.async_block_till_done()
+    assert max_limit.state.native_min_value == 35.0
+    assert max_limit.state.native_max_value == 35.0
+
+
+@pytest.mark.parametrize(
+    "limits",
+    [
+        # Not supported
+        {},
+        # Non-values
+        {
+            "abs_min_heat_setpoint_limit": -32768,
+            "abs_max_heat_setpoint_limit": -32768,
+        },
+        # Aqara W500 (lumi.airrtc.aeu001)
+        {"abs_min_heat_setpoint_limit": 0, "abs_max_heat_setpoint_limit": 100},
+        {"abs_min_heat_setpoint_limit": 4000, "abs_max_heat_setpoint_limit": 5000},
+    ],
+)
+async def test_heat_setpoint_limit_unusable_absolute_limits(
+    zha_gateway: Gateway, limits: dict[str, int]
+) -> None:
+    """Test the limits can be set if the absolute limits leave no range."""
+    zigpy_device = create_mock_zigpy_device(
+        zha_gateway,
+        {
+            1: {
+                SIG_EP_PROFILE: zha.PROFILE_ID,
+                SIG_EP_TYPE: zha.DeviceType.THERMOSTAT,
+                SIG_EP_INPUT: [general.Basic.cluster_id, hvac.Thermostat.cluster_id],
+                SIG_EP_OUTPUT: [],
+            }
+        },
+    )
+    thermostat = zigpy_device.endpoints[1].thermostat
+    thermostat.PLUGGED_ATTR_READS = {
+        "min_heat_setpoint_limit": 500,
+        "max_heat_setpoint_limit": 3500,
+        **limits,
+    }
+    update_attribute_cache(thermostat)
+    zha_device = await join_zigpy_device(zha_gateway, zigpy_device)
+
+    for qualifier, value in (
+        ("min_heat_setpoint_limit", 5.0),
+        ("max_heat_setpoint_limit", 35.0),
+    ):
+        state = get_entity(
+            zha_device, platform=Platform.NUMBER, qualifier=qualifier
+        ).state
+        assert state.native_value == value
+        assert state.native_min_value < value < state.native_max_value
+        # Stepping from the minimum reaches the value
+        assert (value - state.native_min_value) % state.native_step == 0
+
 
 @pytest.mark.parametrize(
     ("engineering_units", "unit"),
