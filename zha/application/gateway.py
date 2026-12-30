@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncGenerator, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass
 from datetime import timedelta, tzinfo
@@ -25,6 +25,7 @@ from zigpy.config import (
 )
 import zigpy.device
 import zigpy.endpoint
+from zigpy.exceptions import ZigbeeException
 import zigpy.group
 from zigpy.state import State
 import zigpy.types as t
@@ -66,14 +67,12 @@ from zha.zigbee.device import (
     BaseDevice,
     Device,
     DeviceFirmwareInfoUpdatedEvent,
-    DeviceInfo,
     DeviceStatus,
     ExtendedDeviceInfo,
     GreenPowerDevice,
 )
 from zha.zigbee.group import Group, GroupInfo, GroupMemberReference
 
-BLOCK_LOG_TIMEOUT: Final[int] = 60
 SHUT_DOWN_DELAY_S: Final[float] = 0.1
 # Devices pinged at once by their availability checks
 _AVAILABILITY_CHECK_CONCURRENCY: Final[int] = 20
@@ -101,13 +100,6 @@ class DevicePairingStatus(Enum):
     INTERVIEW_COMPLETE = 2
     CONFIGURED = 3
     INITIALIZED = 4
-
-
-@dataclass(kw_only=True, frozen=True)
-class DeviceInfoWithPairingStatus(DeviceInfo):
-    """Information about a device with pairing status."""
-
-    pairing_status: DevicePairingStatus
 
 
 @dataclass(kw_only=True, frozen=True)
@@ -227,7 +219,6 @@ class Gateway(AsyncUtilMixin, EventBase):
         self.coordinator_zha_device: Device | None = None
 
         self.shutting_down: bool = False
-        self._reload_task: asyncio.Task | None = None
 
         self.global_updater: GlobalUpdater = GlobalUpdater(self)
         # Limits the devices pinged at once by their availability checks: most are
@@ -347,6 +338,23 @@ class Gateway(AsyncUtilMixin, EventBase):
         """Context manager to request a priority for radio access."""
         async with self.application_controller.request_priority(priority):
             yield
+
+    def async_send_in_background(
+        self, request: Awaitable[Any], name: str, eager_start: bool = False
+    ) -> None:
+        """Send a request nothing waits for, a failure is only logged.
+
+        An exception of an unawaited task would be logged as an error by asyncio, but it
+        is normal for a request to fail, e.g. if the device went back to sleep.
+        """
+
+        async def send() -> None:
+            try:
+                await request
+            except (ZigbeeException, TimeoutError) as exc:
+                _LOGGER.debug("Failed to send %s: %r", name, exc)
+
+        self.async_create_task(send(), name=name, eager_start=eager_start)
 
     def connection_lost(self, exc: Exception) -> None:
         """Handle connection lost event."""
