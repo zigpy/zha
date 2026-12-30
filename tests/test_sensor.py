@@ -2293,7 +2293,15 @@ async def test_enum_sensor(zha_gateway: Gateway) -> None:
         0xAB,  # unknown
     )
 
-    assert entity.state.native_value == "undefined_0xab"  # TODO: should this be `None`?
+    # The value is not one of the options, so the state is unknown
+    assert entity.state.native_value is None
+
+    zigpy_dev.endpoints[1].power.update_attribute(
+        PowerConfiguration.AttributeDefs.battery_size.id,
+        PowerConfiguration.BatterySize.AA,
+    )
+
+    assert entity.state.native_value == "AA"
 
 
 async def test_em_poller_runs_independently_of_entity_enabled_state(

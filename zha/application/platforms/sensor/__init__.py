@@ -546,9 +546,12 @@ class EnumSensor(Sensor):
         )
 
     def formatter(self, value: int) -> str | None:
-        """Use name of enum."""
+        """Use name of enum, or `None` for a value that is not one of the options."""
         assert self._enum is not None
-        return self._enum(value).name
+        name = self._enum(value).name
+
+        # zigpy creates `undefined_0x..` members for values the enum does not define
+        return name if name in self._attr_options else None
 
 
 @register_entity(AnalogInput.cluster_id)
