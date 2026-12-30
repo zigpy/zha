@@ -1998,7 +1998,7 @@ requires-dist = [
     { name = "python-slugify", marker = "extra == 'testing'" },
     { name = "zigpy", specifier = "==2.5.3" },
     { name = "zigpy-deconz", specifier = "==1.2.0" },
-    { name = "zigpy-xbee", specifier = "==0.22.0" },
+    { name = "zigpy-xbee", specifier = "==0.23.0" },
     { name = "zigpy-zigate", specifier = "==0.14.0" },
     { name = "zigpy-ziggurat", specifier = "==1.3.0" },
     { name = "zigpy-znp", specifier = "==1.2.0" },
@@ -2094,14 +2094,14 @@ wheels = [
 
 [[package]]
 name = "zigpy-xbee"
-version = "0.22.0"
+version = "0.23.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "zigpy" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/bc/80/a48afd02109d288daaa79abf77dafac323fab3775d0912af47e8063fe9ae/zigpy_xbee-0.22.0.tar.gz", hash = "sha256:267648c49e5945cfbadd884e1d255cb87498f55a534bbb8f66ac457fea2dc422", size = 44264, upload-time = "2026-08-25T18:20:46.43Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/3f/5e/7cfaf5ec5216d6982808b66dcf80d399af4ef49a6bf2808433fd9d3b263c/zigpy_xbee-0.23.0.tar.gz", hash = "sha256:cb7b87dbe01f11e362d78da2812546a48fbb4f93018f82aa75a90d9711834372", size = 45684, upload-time = "2026-12-30T04:07:28.647Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/0e/04/6321b3ceabde6d1eb05c84b95d04b8e1b46d52120d1825c639c8e976b76a/zigpy_xbee-0.22.0-py3-none-any.whl", hash = "sha256:955875a4037c098bb4fdb1b07cd520e6064791e83f30f555643529f298a18d88", size = 32305, upload-time = "2026-08-25T18:20:45.453Z" },
+    { url = "https://files.pythonhosted.org/packages/17/30/2c448dedc406e59190d4eadeb55ea515621177d95d9f02b4fe6394cbdc02/zigpy_xbee-0.23.0-py3-none-any.whl", hash = "sha256:35b535b1faef53be9041786490415d99956d3ef29fedcac4602e36721a863013", size = 31796, upload-time = "2026-12-30T04:07:27.797Z" },
 ]
 
 [[package]]
