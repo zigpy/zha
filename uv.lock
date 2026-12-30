@@ -1997,7 +1997,7 @@ requires-dist = [
     { name = "pytest", marker = "extra == 'testing'" },
     { name = "python-slugify", marker = "extra == 'testing'" },
     { name = "zigpy", specifier = "==2.5.3" },
-    { name = "zigpy-deconz", specifier = "==1.1.2" },
+    { name = "zigpy-deconz", specifier = "==1.2.0" },
     { name = "zigpy-xbee", specifier = "==0.22.0" },
     { name = "zigpy-zigate", specifier = "==0.14.0" },
     { name = "zigpy-ziggurat", specifier = "==1.3.0" },
@@ -2081,15 +2081,15 @@ wheels = [
 
 [[package]]
 name = "zigpy-deconz"
-version = "1.1.2"
+version = "1.2.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "voluptuous" },
     { name = "zigpy" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/0d/3b/e74ec5dda1d6c8a838df23e5de633d16cbfc3248b2c99a6e8ec518924335/zigpy_deconz-1.1.2.tar.gz", hash = "sha256:7e64718bbc854a109f6b58a7b879d4112245dbb6826f2f33badcf030f8901e4e", size = 51776, upload-time = "2026-11-24T19:03:59.595Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/e3/e5/ac1faa22f2f72bfe8de20bdb559aea36a4ed5d0793ba8f0b80c70445799a/zigpy_deconz-1.2.0.tar.gz", hash = "sha256:103e27636f33ac21af7f2b152b2a7643817f5b718ea3ce301a0289666fe1d10e", size = 55349, upload-time = "2026-12-30T06:34:57.899Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/00/d2/9bdc62f32246bdeed4d058ac7e43a5f77eab1178227239af4e05f6df2cd5/zigpy_deconz-1.1.2-py3-none-any.whl", hash = "sha256:15dc9983048501bbe945fb4be88fb162f543bf85e4788b66324008e24bf3c990", size = 34648, upload-time = "2026-11-24T19:03:57.581Z" },
+    { url = "https://files.pythonhosted.org/packages/f4/90/511b2f2c0284f07ac6790459febb19b8a66d718e00dc2e15415ef50c8930/zigpy_deconz-1.2.0-py3-none-any.whl", hash = "sha256:e97312a6a84cb7cc94731e14c6df9661bee3b367ebd3784fb23dadb901877042", size = 35195, upload-time = "2026-12-30T06:34:57.077Z" },
 ]
 
 [[package]]
