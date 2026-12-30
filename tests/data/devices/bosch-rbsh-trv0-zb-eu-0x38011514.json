@@ -526,7 +526,7 @@
         "group_id": null,
         "native_value": 30.0,
         "mode": "box",
-        "native_max_value": 327.67,
+        "native_max_value": 327.5,
         "native_min_value": 5.0,
         "native_step": 0.5,
         "native_unit_of_measurement": "\u00b0C"
@@ -554,7 +554,7 @@
         "native_value": 5.0,
         "mode": "box",
         "native_max_value": 30.0,
-        "native_min_value": -273.15000000000003,
+        "native_min_value": -273.0,
         "native_step": 0.5,
         "native_unit_of_measurement": "\u00b0C"
       },
@@ -637,7 +637,7 @@
         "native_max_value": 30,
         "native_min_value": 5,
         "native_step": 0.1,
-        "native_unit_of_measurement": null
+        "native_unit_of_measurement": "\u00b0C"
       }
     ],
     "select": [

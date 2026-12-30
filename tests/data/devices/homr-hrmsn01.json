@@ -510,35 +510,6 @@
         "max_mireds": 500
       }
     ],
-    "number": [
-      {
-        "fallback_name": null,
-        "unique_id": "f4:ce:36:f8:ec:e4:c3:5d-10-768-start_up_color_temperature",
-        "migrate_unique_ids": [],
-        "platform": "number",
-        "class_name": "StartUpColorTemperatureConfigurationEntity",
-        "translation_key": "start_up_color_temperature",
-        "translation_placeholders": null,
-        "device_class": null,
-        "state_class": null,
-        "entity_category": "config",
-        "entity_registry_enabled_default": true,
-        "enabled": true,
-        "primary": false,
-        "extra_state_attribute_names": [],
-        "device_ieee": "f4:ce:36:f8:ec:e4:c3:5d",
-        "endpoint_id": 10,
-        "available": true,
-        "child_device_id": null,
-        "group_id": null,
-        "native_value": 0,
-        "mode": "auto",
-        "native_max_value": 500,
-        "native_min_value": 153,
-        "native_step": 1.0,
-        "native_unit_of_measurement": null
-      }
-    ],
     "select": [
       {
         "fallback_name": null,

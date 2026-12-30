@@ -125,7 +125,7 @@
               "id": "0x0004",
               "name": "abs_max_heat_setpoint_limit",
               "zcl_type": "int16",
-              "unsupported": true
+              "value": 3000
             },
             {
               "id": "0x0005",
@@ -137,7 +137,7 @@
               "id": "0x0003",
               "name": "abs_min_heat_setpoint_limit",
               "zcl_type": "int16",
-              "unsupported": true
+              "value": 500
             },
             {
               "id": "0x001b",
@@ -404,7 +404,7 @@
         "preset_mode": "none",
         "fan_mode": "auto",
         "max_temp": 30.0,
-        "min_temp": 7.0,
+        "min_temp": 5.0,
         "supported_features": 385,
         "fan_modes": null,
         "preset_modes": [],

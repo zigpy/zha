@@ -353,7 +353,9 @@
         "group_id": null,
         "event_types": [
           "single_press",
-          "multi_press"
+          "multi_press",
+          "long_press_start",
+          "long_press_end"
         ]
       },
       {
@@ -380,7 +382,9 @@
         "group_id": null,
         "event_types": [
           "single_press",
-          "multi_press"
+          "multi_press",
+          "long_press_start",
+          "long_press_end"
         ]
       },
       {
@@ -407,7 +411,9 @@
         "group_id": null,
         "event_types": [
           "single_press",
-          "multi_press"
+          "multi_press",
+          "long_press_start",
+          "long_press_end"
         ]
       },
       {
@@ -434,7 +440,9 @@
         "group_id": null,
         "event_types": [
           "single_press",
-          "multi_press"
+          "multi_press",
+          "long_press_start",
+          "long_press_end"
         ]
       }
     ],
