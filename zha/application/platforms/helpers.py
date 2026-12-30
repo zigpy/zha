@@ -48,6 +48,17 @@ def reduce_attribute(
     return reduce(*attrs)
 
 
+def description_name(description: Any) -> str | None:
+    """Return a ZCL `description` to name an entity by.
+
+    A missing or blank description counts as no description, so the entity falls back
+    to its default name.
+    """
+    if not isinstance(description, str) or not description.strip():
+        return None
+    return description
+
+
 def validate_device_class[DeviceClassT: StrEnum](
     device_class_enum: type[DeviceClassT],
     metadata_value: StrEnum,

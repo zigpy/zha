@@ -77,7 +77,7 @@ from zha.application.platforms.const import (
     TUYA_MANUFACTURER_CLUSTER,
     VOC_LEVEL_CLUSTER,
 )
-from zha.application.platforms.helpers import validate_device_class
+from zha.application.platforms.helpers import description_name, validate_device_class
 from zha.application.platforms.legacy_quirks import (
     AQARA_OPPLE_CLUSTER,
     DanfossAdaptationRunStatusBitmap,
@@ -669,8 +669,8 @@ class AnalogInputSensor(Sensor):
         """Recompute capabilities."""
         super().recompute_capabilities()
 
-        self._attr_fallback_name = self._cluster.get(
-            AnalogInput.AttributeDefs.description.name
+        self._attr_fallback_name = description_name(
+            self._cluster.get(AnalogInput.AttributeDefs.description.name)
         )
 
         application_type = self._application_type()
@@ -697,6 +697,19 @@ class AnalogInputSensor(Sensor):
             self._attr_suggested_display_precision = resolution_to_decimal_precision(
                 resolution
             )
+
+    @property
+    def translation_key(self) -> str | None:
+        """Return the translation key.
+
+        A blank ZCL description doesn't name the entity, so without a device class it
+        is named after the cluster. A key set by a quirk is kept.
+        """
+        if self._attr_translation_key is not None:
+            return self._attr_translation_key
+        if self.fallback_name is None and self.device_class is None:
+            return "analog_input"
+        return None
 
     def _is_supported(self) -> bool:
         """Return True if this sensor is supported."""
