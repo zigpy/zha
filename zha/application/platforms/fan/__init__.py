@@ -8,19 +8,14 @@ import functools
 import math
 from typing import TYPE_CHECKING, Any, cast
 
-from zigpy.zcl import (
-    AttributeReadEvent,
-    AttributeReportedEvent,
-    AttributeUpdatedEvent,
-    AttributeWrittenEvent,
-    ReportingConfig,
-)
+from zigpy.zcl import ReportingConfig
 from zigpy.zcl.clusters import hvac
 
 from zha.application import Platform
 from zha.application.helpers import safe_read, write_attributes_safe
 from zha.application.platforms import (
     AttrConfig,
+    AttributeEvent,
     BaseEntity,
     BaseEntityState,
     ClusterConfig,
@@ -216,13 +211,7 @@ class BaseFan(BaseEntity, ABC):
     async def _async_set_fan_mode(self, fan_mode: int) -> None:
         """Set the fan mode for the fan."""
 
-    def handle_attribute_updated(
-        self,
-        event: AttributeReadEvent
-        | AttributeReportedEvent
-        | AttributeUpdatedEvent
-        | AttributeWrittenEvent,
-    ) -> None:
+    def handle_attribute_updated(self, event: AttributeEvent) -> None:
         """Handle state update from cluster."""
         self.maybe_emit_state_changed_event()
 
@@ -283,17 +272,7 @@ class Fan(BaseFan, ZclPlatformEntity):
     def on_add(self) -> None:
         """Run when entity is added."""
         super().on_add()
-        for event_type in (
-            AttributeReadEvent,
-            AttributeReportedEvent,
-            AttributeUpdatedEvent,
-            AttributeWrittenEvent,
-        ):
-            self._on_remove_callbacks.append(
-                self._cluster.on_event(
-                    event_type.event_type, self.handle_attribute_updated
-                )
-            )
+        self._listen_to_attribute_events(self._cluster, self.handle_attribute_updated)
 
     @property
     def _fan_mode(self) -> int | None:
@@ -358,7 +337,14 @@ class FanGroup(BaseFan, GroupEntity):
 
     async def _async_set_fan_mode(self, fan_mode: int) -> None:
         """Set the fan mode for the group."""
-        await write_attributes_safe(self._cluster, {"fan_mode": fan_mode})
+        # A multicast write gets no response from the members: zigpy only returns a
+        # synthesized default response, so there is no per-attribute status to check.
+        # Nothing reads the group cluster's attribute cache (the group state follows
+        # the members' own fan mode), and zigpy's cache update after a write expects a
+        # device (it reads `endpoint.device.ieee`), so skip it.
+        await self._cluster.write_attributes(
+            {hvac.Fan.AttributeDefs.fan_mode.name: fan_mode}, update_cache=False
+        )
         self.maybe_emit_state_changed_event()
 
     def update(self, _: Any = None) -> None:
@@ -404,48 +390,13 @@ class IkeaFan(BaseFan, ZclPlatformEntity):
         models=frozenset({"STARKVIND Air purifier", "STARKVIND Air purifier table"}),
     )
 
-    # Aggregated reporting/bind config for the whole STARKVIND manufacturer
-    # cluster; sibling ChildLock/DisableLed switches don't need their own.
+    # Bind and reporting config for the attributes this entity uses. The quirk
+    # declares its own config for the other attributes of the manufacturer
+    # specific cluster; both are merged before the device is configured.
     _server_cluster_config = {
         IKEA_AIR_PURIFIER_CLUSTER: ClusterConfig(
             bind=True,
             attributes={
-                "filter_run_time": AttrConfig(
-                    read_on_startup=False,
-                    reporting=ReportingConfig(
-                        min_interval=30, max_interval=900, reportable_change=1
-                    ),
-                ),
-                "replace_filter": AttrConfig(
-                    read_on_startup=False,
-                    reporting=ReportingConfig(
-                        min_interval=0, max_interval=900, reportable_change=1
-                    ),
-                ),
-                "filter_life_time": AttrConfig(
-                    read_on_startup=False,
-                    reporting=ReportingConfig(
-                        min_interval=30, max_interval=900, reportable_change=1
-                    ),
-                ),
-                "disable_led": AttrConfig(
-                    read_on_startup=False,
-                    reporting=ReportingConfig(
-                        min_interval=0, max_interval=900, reportable_change=1
-                    ),
-                ),
-                "air_quality_25pm": AttrConfig(
-                    read_on_startup=False,
-                    reporting=ReportingConfig(
-                        min_interval=0, max_interval=900, reportable_change=1
-                    ),
-                ),
-                "child_lock": AttrConfig(
-                    read_on_startup=False,
-                    reporting=ReportingConfig(
-                        min_interval=0, max_interval=900, reportable_change=1
-                    ),
-                ),
                 "fan_mode": AttrConfig(
                     read_on_startup=False,
                     reporting=ReportingConfig(
@@ -458,12 +409,6 @@ class IkeaFan(BaseFan, ZclPlatformEntity):
                         min_interval=0, max_interval=900, reportable_change=1
                     ),
                 ),
-                "device_run_time": AttrConfig(
-                    read_on_startup=False,
-                    reporting=ReportingConfig(
-                        min_interval=30, max_interval=900, reportable_change=1
-                    ),
-                ),
             },
         ),
     }
@@ -471,17 +416,7 @@ class IkeaFan(BaseFan, ZclPlatformEntity):
     def on_add(self) -> None:
         """Run when entity is added."""
         super().on_add()
-        for event_type in (
-            AttributeReadEvent,
-            AttributeReportedEvent,
-            AttributeUpdatedEvent,
-            AttributeWrittenEvent,
-        ):
-            self._on_remove_callbacks.append(
-                self._cluster.on_event(
-                    event_type.event_type, self.handle_attribute_updated
-                )
-            )
+        self._listen_to_attribute_events(self._cluster, self.handle_attribute_updated)
 
     @property
     def _fan_mode(self) -> int | None:

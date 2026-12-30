@@ -10,18 +10,13 @@ import time
 from typing import TYPE_CHECKING
 
 from zigpy.profiles import zha
-from zigpy.zcl import (
-    AttributeReadEvent,
-    AttributeReportedEvent,
-    AttributeUpdatedEvent,
-    AttributeWrittenEvent,
-    ReportingConfig,
-)
+from zigpy.zcl import ReportingConfig
 from zigpy.zcl.clusters.general import PowerConfiguration
 
 from zha.application import Platform
 from zha.application.platforms import (
     AttrConfig,
+    AttributeEvent,
     BaseEntityState,
     ClusterConfig,
     ClusterMatch,
@@ -93,7 +88,6 @@ class BaseDeviceTracker(PlatformEntity, ABC):
 class DeviceScannerEntity(BaseDeviceTracker, ZclPlatformEntity):
     """Represent a tracked device."""
 
-    _attr_should_poll = True  # BaseZhaEntity defaults to False
     _attr_fallback_name: str = "Device scanner"
     __polling_interval: int
 
@@ -108,10 +102,13 @@ class DeviceScannerEntity(BaseDeviceTracker, ZclPlatformEntity):
         PowerConfiguration.cluster_id: ClusterConfig(
             bind=True,
             attributes={
+                # The battery voltage report is the device's heartbeat: the tracker is
+                # connected only while the device was seen within the keepalive
+                # interval, so it has to be sent more often than that.
                 PowerConfiguration.AttributeDefs.battery_voltage: AttrConfig(
                     read_on_startup=False,
                     reporting=ReportingConfig(
-                        min_interval=3600, max_interval=10800, reportable_change=1
+                        min_interval=45, max_interval=45, reportable_change=1
                     ),
                 ),
                 PowerConfiguration.AttributeDefs.battery_percentage_remaining: AttrConfig(
@@ -148,23 +145,12 @@ class DeviceScannerEntity(BaseDeviceTracker, ZclPlatformEntity):
         ]
         self._connected: bool = False
         self._keepalive_interval: int = 60
-        self._should_poll: bool = True
         self._battery_level: float | None = None
 
     def on_add(self) -> None:
         """Run when entity is added."""
         super().on_add()
-        for event_type in (
-            AttributeReadEvent,
-            AttributeReportedEvent,
-            AttributeUpdatedEvent,
-            AttributeWrittenEvent,
-        ):
-            self._on_remove_callbacks.append(
-                self._cluster.on_event(
-                    event_type.event_type, self.handle_attribute_updated
-                )
-            )
+        self._listen_to_attribute_events(self._cluster, self.handle_attribute_updated)
 
         self._tracked_tasks.append(
             self.device.gateway.async_create_background_task(
@@ -214,13 +200,7 @@ class DeviceScannerEntity(BaseDeviceTracker, ZclPlatformEntity):
                 self._connected = True
         self.maybe_emit_state_changed_event()
 
-    def handle_attribute_updated(
-        self,
-        event: AttributeReadEvent
-        | AttributeReportedEvent
-        | AttributeUpdatedEvent
-        | AttributeWrittenEvent,
-    ) -> None:
+    def handle_attribute_updated(self, event: AttributeEvent) -> None:
         """Handle tracking."""
         if (
             event.attribute_name
