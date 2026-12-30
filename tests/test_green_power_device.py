@@ -172,6 +172,11 @@ async def test_green_power_device_info(zha_gateway: Gateway) -> None:
     assert diagnostics["active_coordinator"] is False
     assert diagnostics["device_type"] == "GreenPower"
     assert diagnostics["signature"]["device_id"] == 0x02
+    assert "store" not in diagnostics
+
+    zigpy_gpd.store.namespace("device_values")["rain"] = 3
+    diagnostics = zha_device.get_diagnostics_json()
+    assert diagnostics["store"]["device_values"]["rain"]["value"] == 3
 
 
 async def test_green_power_device_quirk_passthrough(zha_gateway: Gateway) -> None:
