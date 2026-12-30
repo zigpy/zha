@@ -188,10 +188,6 @@ class Cover(BaseCover, ZclPlatformEntity):
             ),
         )
         self._cluster = endpoint.zigpy_endpoint.in_clusters[WindowCovering.cluster_id]
-        if self._window_covering_type is not None:
-            self._attr_device_class: CoverDeviceClass | None = (
-                ZCL_TO_COVER_DEVICE_CLASS.get(self._window_covering_type)
-            )
         self._attr_supported_features: CoverEntityFeature = CoverEntityFeature(0)
         self.recompute_capabilities()
 
@@ -216,6 +212,15 @@ class Cover(BaseCover, ZclPlatformEntity):
     def _window_covering_type(self) -> WindowCoveringType | None:
         """Return the window covering type."""
         return self._cluster.get(WCAttrs.window_covering_type.name)
+
+    @property
+    def device_class(self) -> str | None:
+        """Return the device class, from the window covering type unless a quirk set it."""
+        if self._attr_device_class is not None:
+            return self._attr_device_class
+        if self._window_covering_type is None:
+            return None
+        return ZCL_TO_COVER_DEVICE_CLASS.get(self._window_covering_type)
 
     def recompute_capabilities(self) -> None:
         """Recompute capabilities and feature flags based on the window covering type."""
