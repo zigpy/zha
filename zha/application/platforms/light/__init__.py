@@ -1622,19 +1622,11 @@ class LightGroup(BaseSharedLight, GroupEntity):
         else:
             assumed_brightness = None
 
-        if color_temp is not None:
-            assumed_color_mode = self._color_mode
-            assumed_color_temp = self._color_temp
-        else:
-            assumed_color_mode = None
-            assumed_color_temp = None
-
-        if xy_color is not None:
-            assumed_color_mode = self._color_mode
-            assumed_xy_color = self._xy_color
-        else:
-            assumed_color_mode = None
-            assumed_xy_color = None
+        assumed_color_mode = (
+            self._color_mode if color_temp is not None or xy_color is not None else None
+        )
+        assumed_color_temp = self._color_temp if color_temp is not None else None
+        assumed_xy_color = self._xy_color if xy_color is not None else None
 
         # setting any other attribute will turn the effect off, so we always set this
         assumed_effect = self._effect
