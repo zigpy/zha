@@ -7,22 +7,18 @@ from dataclasses import dataclass
 from enum import IntFlag, StrEnum
 import itertools
 import logging
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any
 
+from zigpy.exceptions import DeliveryError
 from zigpy.ota import OtaImagesResult, OtaImageWithMetadata
-from zigpy.zcl import (
-    AttributeReadEvent,
-    AttributeReportedEvent,
-    AttributeUpdatedEvent,
-    AttributeWrittenEvent,
-    OtaImageAvailableEvent,
-)
+from zigpy.zcl import OtaImageAvailableEvent
 from zigpy.zcl.clusters.general import Ota
 from zigpy.zcl.foundation import Status
 
 from zha.application import Platform
 from zha.application.platforms import (
     AttrConfig,
+    AttributeEvent,
     BaseEntityState,
     ClusterConfig,
     ClusterMatch,
@@ -55,16 +51,6 @@ class UpdateEntityFeature(IntFlag):
     PROGRESS = 4
     BACKUP = 8
     RELEASE_NOTES = 16
-
-
-ATTR_INSTALLED_VERSION: Final = "installed_version"
-ATTR_IN_PROGRESS: Final = "in_progress"
-ATTR_UPDATE_PERCENTAGE: Final = "update_percentage"
-ATTR_LATEST_VERSION: Final = "latest_version"
-ATTR_RELEASE_SUMMARY: Final = "release_summary"
-ATTR_RELEASE_NOTES: Final = "release_notes"
-ATTR_RELEASE_URL: Final = "release_url"
-ATTR_VERSION: Final = "version"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -174,13 +160,7 @@ class BaseFirmwareUpdateEntity(PlatformEntity, ABC):
         """Flag supported features."""
         return self._attr_supported_features
 
-    def handle_attribute_updated(
-        self,
-        event: AttributeReadEvent
-        | AttributeReportedEvent
-        | AttributeUpdatedEvent
-        | AttributeWrittenEvent,
-    ) -> None:
+    def handle_attribute_updated(self, event: AttributeEvent) -> None:
         """Handle attribute updates on the OTA cluster."""
         if event.attribute_id == Ota.AttributeDefs.current_file_version.id:
             self._attr_installed_version = f"0x{event.value:08x}"
@@ -269,19 +249,99 @@ class BaseFirmwareUpdateEntity(PlatformEntity, ABC):
         except Exception as ex:
             self._attr_in_progress = False
             self.maybe_emit_state_changed_event()
-            raise ZHAException(
-                f"Update was not successful: {str(ex) or repr(ex)}"
-            ) from ex
+            raise ZHAException(self._describe_update_exception(ex)) from ex
 
         # If the update finished but was not successful, we should also throw an error
         if result != Status.SUCCESS:
             self._attr_in_progress = False
             self.maybe_emit_state_changed_event()
-            raise ZHAException(f"Update was not successful: {result}")
+            raise ZHAException(self._describe_update_result(result))
 
         # Clear the state
         self._attr_in_progress = False
         self.maybe_emit_state_changed_event()
+
+    def _with_wake_up_hint(self, message: str) -> str:
+        """Add a hint to wake the device up, unless it is mains powered."""
+        if self.device.is_mains_powered:
+            return message
+
+        return (
+            f"{message} If the device is battery powered, wake it up (for example by"
+            " pressing a button on it) right before starting the update."
+        )
+
+    def _describe_update_exception(self, ex: Exception) -> str:
+        """Describe an exception raised by a firmware update."""
+        progress = self._attr_update_percentage
+
+        if progress is not None and progress >= 100:
+            # Errors during the transfer end the update with a status, so an exception
+            # after the whole image was sent comes from the steps zigpy runs after the
+            # device reported a successful update, like reading back its new version.
+            # Requiring 100% is deliberately conservative: below that, the generic
+            # messages are used
+            return (
+                "The device reported a successful update, but its new firmware version"
+                " could not be read back. It may still be restarting; check the"
+                " firmware version again later."
+            )
+
+        if isinstance(ex, TimeoutError):
+            return self._with_wake_up_hint("The device did not respond.")
+
+        if isinstance(ex, DeliveryError):
+            # zigpy's text is often a radio-specific status repr, it stays in the cause
+            return self._with_wake_up_hint("The device could not be reached.")
+
+        return str(ex) or repr(ex)
+
+    def _describe_update_result(self, result: Status | None) -> str:
+        """Describe an unsuccessful firmware update result."""
+        progress = self._attr_update_percentage
+
+        if result is None:
+            return "A firmware update is already in progress for this device."
+
+        if result == Status.TIMEOUT:
+            if progress is None:
+                return self._with_wake_up_hint(
+                    "The device did not start downloading the firmware."
+                )
+
+            if progress < 100:
+                return (
+                    f"The device stopped downloading the firmware at {int(progress)}%."
+                )
+
+            return (
+                "The whole firmware image was sent, but the device did not confirm the"
+                " update."
+            )
+
+        if result == Status.FAILURE:
+            # Either zigpy could not send a message to the device, or the device
+            # reported a failure itself
+            message = (
+                "The update failed: a message to the device could not be delivered, or"
+                " the device reported a failure."
+            )
+            return self._with_wake_up_hint(message) if progress is None else message
+
+        if result == Status.NO_IMAGE_AVAILABLE:
+            return (
+                "The device's firmware request does not match this image. The device"
+                " may already have this version or a newer one, or need a different"
+                " image."
+            )
+
+        if result == Status.ABORT:
+            return "The device aborted the update."
+
+        if result == Status.INVALID_IMAGE:
+            return "The device rejected the firmware image as invalid."
+
+        return f"The update ended with status {result.name} (0x{int(result):02X})."
 
     async def on_remove(self) -> None:
         """Call when entity will be removed."""
@@ -329,17 +389,7 @@ class FirmwareUpdateEntity(BaseFirmwareUpdateEntity, ZclPlatformEntity):
         """Call when entity is added."""
         super().on_add()
 
-        for event_type in (
-            AttributeReadEvent,
-            AttributeReportedEvent,
-            AttributeUpdatedEvent,
-            AttributeWrittenEvent,
-        ):
-            self._on_remove_callbacks.append(
-                self._cluster.on_event(
-                    event_type.event_type, self.handle_attribute_updated
-                )
-            )
+        self._listen_to_attribute_events(self._cluster, self.handle_attribute_updated)
         self._on_remove_callbacks.append(
             self._cluster.on_event(
                 OtaImageAvailableEvent.event_type,

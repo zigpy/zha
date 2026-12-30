@@ -165,7 +165,7 @@ async def test_cover_non_tilt_initial_state(  # pylint: disable=unused-argument
 
     # test update
     await send_attributes_report(
-        zha_gateway, cluster, {WCAttrs.current_position_lift_percentage.id: 100}
+        zha_gateway, cluster, {WCAttrs.current_position_lift_percentage: 100}
     )
     assert _cover_state(entity) == CoverState.CLOSED
     assert entity.state.current_position == 0
@@ -208,7 +208,7 @@ async def test_cover_non_lift_initial_state(  # pylint: disable=unused-argument
 
     # test update
     await send_attributes_report(
-        zha_gateway, cluster, {WCAttrs.current_position_tilt_percentage.id: 100}
+        zha_gateway, cluster, {WCAttrs.current_position_tilt_percentage: 100}
     )
     assert _cover_state(entity) == CoverState.CLOSED
     assert entity.state.current_tilt_position == 0
@@ -252,31 +252,31 @@ async def test_cover(
 
     # set lift to 100% (closed) and test that the state has changed from unavailable to closed
     await send_attributes_report(
-        zha_gateway, cluster, {WCAttrs.current_position_lift_percentage.id: 100}
+        zha_gateway, cluster, {WCAttrs.current_position_lift_percentage: 100}
     )
     assert _cover_state(entity) == CoverState.CLOSED
 
     # test that the state remains after tilting to 100% (closed)
     await send_attributes_report(
-        zha_gateway, cluster, {WCAttrs.current_position_tilt_percentage.id: 100}
+        zha_gateway, cluster, {WCAttrs.current_position_tilt_percentage: 100}
     )
     assert _cover_state(entity) == CoverState.CLOSED
 
     # set lift to 0% (open) and test to see if state changes to open
     await send_attributes_report(
-        zha_gateway, cluster, {WCAttrs.current_position_lift_percentage.id: 0}
+        zha_gateway, cluster, {WCAttrs.current_position_lift_percentage: 0}
     )
     assert _cover_state(entity) == CoverState.OPEN
 
     # test that the state remains after tilting to 0% (open)
     await send_attributes_report(
-        zha_gateway, cluster, {WCAttrs.current_position_tilt_percentage.id: 0}
+        zha_gateway, cluster, {WCAttrs.current_position_tilt_percentage: 0}
     )
     assert _cover_state(entity) == CoverState.OPEN
 
     # test to see the state remains after tilting to 100% (closed)
     await send_attributes_report(
-        zha_gateway, cluster, {WCAttrs.current_position_tilt_percentage.id: 100}
+        zha_gateway, cluster, {WCAttrs.current_position_tilt_percentage: 100}
     )
     assert _cover_state(entity) == CoverState.OPEN
 
@@ -301,7 +301,7 @@ async def test_cover(
         assert _cover_state(entity) == CoverState.CLOSING
 
         await send_attributes_report(
-            zha_gateway, cluster, {WCAttrs.current_position_lift_percentage.id: 100}
+            zha_gateway, cluster, {WCAttrs.current_position_lift_percentage: 100}
         )
 
         assert _cover_state(entity) == CoverState.CLOSED
@@ -314,7 +314,7 @@ async def test_cover(
     with patch("zigpy.zcl.Cluster.request", return_value=[0x1, zcl_f.Status.SUCCESS]):
         # reset the tilt to 0% (open)
         await send_attributes_report(
-            zha_gateway, cluster, {WCAttrs.current_position_tilt_percentage.id: 0}
+            zha_gateway, cluster, {WCAttrs.current_position_tilt_percentage: 0}
         )
         assert _cover_state(entity) == CoverState.CLOSED
 
@@ -333,7 +333,7 @@ async def test_cover(
         assert _cover_state(entity) == CoverState.CLOSING
 
         await send_attributes_report(
-            zha_gateway, cluster, {WCAttrs.current_position_tilt_percentage.id: 100}
+            zha_gateway, cluster, {WCAttrs.current_position_tilt_percentage: 100}
         )
 
         assert _cover_state(entity) == CoverState.CLOSED
@@ -355,7 +355,7 @@ async def test_cover(
         assert _cover_state(entity) == CoverState.OPENING
 
         await send_attributes_report(
-            zha_gateway, cluster, {WCAttrs.current_position_lift_percentage.id: 0}
+            zha_gateway, cluster, {WCAttrs.current_position_lift_percentage: 0}
         )
 
         assert _cover_state(entity) == CoverState.OPEN
@@ -381,7 +381,7 @@ async def test_cover(
         assert _cover_state(entity) == CoverState.OPENING
 
         await send_attributes_report(
-            zha_gateway, cluster, {WCAttrs.current_position_tilt_percentage.id: 0}
+            zha_gateway, cluster, {WCAttrs.current_position_tilt_percentage: 0}
         )
 
         assert _cover_state(entity) == CoverState.OPEN
@@ -405,14 +405,14 @@ async def test_cover(
         assert _cover_state(entity) == CoverState.CLOSING
 
         await send_attributes_report(
-            zha_gateway, cluster, {WCAttrs.current_position_lift_percentage.id: 35}
+            zha_gateway, cluster, {WCAttrs.current_position_lift_percentage: 35}
         )
 
         assert entity.state.current_position == 65
         assert _cover_state(entity) == CoverState.CLOSING
 
         await send_attributes_report(
-            zha_gateway, cluster, {WCAttrs.current_position_lift_percentage.id: 53}
+            zha_gateway, cluster, {WCAttrs.current_position_lift_percentage: 53}
         )
 
         assert entity.state.current_position == 47
@@ -446,14 +446,14 @@ async def test_cover(
         assert _cover_state(entity) == CoverState.CLOSING
 
         await send_attributes_report(
-            zha_gateway, cluster, {WCAttrs.current_position_tilt_percentage.id: 35}
+            zha_gateway, cluster, {WCAttrs.current_position_tilt_percentage: 35}
         )
 
         assert entity.state.current_tilt_position == 65
         assert _cover_state(entity) == CoverState.CLOSING
 
         await send_attributes_report(
-            zha_gateway, cluster, {WCAttrs.current_position_tilt_percentage.id: 53}
+            zha_gateway, cluster, {WCAttrs.current_position_tilt_percentage: 53}
         )
 
         assert entity.state.current_tilt_position == 47
@@ -483,7 +483,7 @@ async def test_cover(
 
         # simulate a device position update to set timer to the default duration rather than dynamic
         await send_attributes_report(
-            zha_gateway, cluster, {WCAttrs.current_position_lift_percentage.id: 70}
+            zha_gateway, cluster, {WCAttrs.current_position_lift_percentage: 70}
         )
 
         assert entity.state.current_position == 30
@@ -511,7 +511,7 @@ async def test_cover(
 
         # simulate a device position update to set timer to the default duration rather than dynamic
         await send_attributes_report(
-            zha_gateway, cluster, {WCAttrs.current_position_tilt_percentage.id: 70}
+            zha_gateway, cluster, {WCAttrs.current_position_tilt_percentage: 70}
         )
 
         assert entity.state.current_tilt_position == 30
@@ -527,7 +527,7 @@ async def test_cover(
         assert _cover_state(entity) == CoverState.OPEN
 
         await send_attributes_report(
-            zha_gateway, cluster, {WCAttrs.current_position_lift_percentage.id: 60}
+            zha_gateway, cluster, {WCAttrs.current_position_lift_percentage: 60}
         )
 
         assert entity.state.current_position == 40
@@ -543,7 +543,7 @@ async def test_cover(
         assert _cover_state(entity) == CoverState.OPEN
 
         await send_attributes_report(
-            zha_gateway, cluster, {WCAttrs.current_position_tilt_percentage.id: 60}
+            zha_gateway, cluster, {WCAttrs.current_position_tilt_percentage: 60}
         )
 
         assert entity.state.current_tilt_position == 40
@@ -642,7 +642,7 @@ async def test_cover(
 
         # report that tilt has reached its target
         await send_attributes_report(
-            zha_gateway, cluster, {WCAttrs.current_position_tilt_percentage.id: 99}
+            zha_gateway, cluster, {WCAttrs.current_position_tilt_percentage: 99}
         )
         assert entity.state.current_tilt_position == 1
 
@@ -651,7 +651,7 @@ async def test_cover(
 
         # report that lift has reached its target
         await send_attributes_report(
-            zha_gateway, cluster, {WCAttrs.current_position_lift_percentage.id: 10}
+            zha_gateway, cluster, {WCAttrs.current_position_lift_percentage: 10}
         )
         assert entity.state.current_position == 90
 
@@ -716,6 +716,132 @@ async def test_cover_recompute_capabilities_on_type_update(
     assert len(subscriber.mock_calls) == 1
 
 
+async def test_cover_unknown_position(zha_gateway: Gateway) -> None:
+    """Test that a position percentage of 0xFF (unknown) is not shown as a position."""
+
+    # 0xFF is the attribute's default (ZCL R8 Table 7-40): the cover does not know
+    # its position (Zigbee2MQTT notes that a ubisys J1 reports 255 then)
+    zha_device, zigpy_cover_device = await device_cover_mock(
+        zha_gateway,
+        current_position_lift_percentage=0xFF,
+        current_position_tilt_percentage=0xFF,
+        window_covering_type=WCT.Tilt_blind_tilt_and_lift,
+    )
+    cluster = zigpy_cover_device.endpoints[1].window_covering
+    entity = get_entity(zha_device, platform=Platform.COVER)
+
+    assert entity.state.current_position is None
+    assert entity.state.current_tilt_position is None
+    assert _cover_state(entity) is None
+
+    # a known position is shown
+    await send_attributes_report(
+        zha_gateway,
+        cluster,
+        {
+            WCAttrs.current_position_lift_percentage.id: 40,
+            WCAttrs.current_position_tilt_percentage.id: 30,
+        },
+    )
+    assert entity.state.current_position == 60
+    assert entity.state.current_tilt_position == 70
+
+    # and becomes unknown again when the cover reports 0xFF
+    await send_attributes_report(
+        zha_gateway,
+        cluster,
+        {
+            WCAttrs.current_position_lift_percentage.id: 0xFF,
+            WCAttrs.current_position_tilt_percentage.id: 0xFF,
+        },
+    )
+    assert entity.state.current_position is None
+    assert entity.state.current_tilt_position is None
+
+    # moving a cover with an unknown position still sends the command
+    with patch("zigpy.zcl.Cluster.request", return_value=[0x05, zcl_f.Status.SUCCESS]):
+        await entity.async_set_cover_position(position=50)
+        await zha_gateway.async_block_till_done()
+        assert cluster.request.call_count == 1
+        assert cluster.request.call_args[0][3] == 50
+
+        await entity.async_set_cover_tilt_position(tilt_position=20)
+        await zha_gateway.async_block_till_done()
+        assert cluster.request.call_count == 2
+        assert cluster.request.call_args[0][3] == 80
+
+
+async def test_cover_unknown_position_keeps_transition(zha_gateway: Gateway) -> None:
+    """Test that moving a cover with an unknown position keeps its target."""
+
+    zha_device, zigpy_cover_device = await device_cover_mock(
+        zha_gateway,
+        current_position_lift_percentage=0xFF,
+        current_position_tilt_percentage=0,
+        window_covering_type=WCT.Tilt_blind_tilt_and_lift,
+    )
+    cluster = zigpy_cover_device.endpoints[1].window_covering
+    entity = get_entity(zha_device, platform=Platform.COVER)
+    assert entity.state.current_position is None
+    assert _cover_state(entity) == CoverState.OPEN  # from the known tilt
+
+    with patch("zigpy.zcl.Cluster.request", return_value=[0x05, zcl_f.Status.SUCCESS]):
+        await entity.async_set_cover_position(position=50)
+        await zha_gateway.async_block_till_done()
+
+    # a tilt report does not drop the lift target while the lift position is unknown
+    await send_attributes_report(
+        zha_gateway, cluster, {WCAttrs.current_position_tilt_percentage.id: 0}
+    )
+    assert entity._target_lift_position == 50
+    assert entity._lift_transition_timer is not None
+
+    # the first known lift position shows the direction towards the target
+    await send_attributes_report(
+        zha_gateway, cluster, {WCAttrs.current_position_lift_percentage.id: 60}
+    )
+    assert entity.state.current_position == 40
+    assert _cover_state(entity) == CoverState.OPENING
+
+    await send_attributes_report(
+        zha_gateway, cluster, {WCAttrs.current_position_lift_percentage.id: 50}
+    )
+    assert entity.state.current_position == 50
+    assert _cover_state(entity) == CoverState.OPEN
+    assert entity._lift_transition_timer is None
+
+    # without a position report the transition ends with its timer
+    await send_attributes_report(
+        zha_gateway, cluster, {WCAttrs.current_position_lift_percentage.id: 0xFF}
+    )
+    with patch("zigpy.zcl.Cluster.request", return_value=[0x05, zcl_f.Status.SUCCESS]):
+        await entity.async_set_cover_position(position=20)
+        await zha_gateway.async_block_till_done()
+    assert entity._lift_transition_timer is not None
+    await asyncio.sleep(DEFAULT_MOVEMENT_TIMEOUT)
+    assert entity._target_lift_position is None
+    assert entity._lift_transition_timer is None
+    assert _cover_state(entity) == CoverState.OPEN  # from the known tilt
+
+    # a command that raises starts no timer, and its target is dropped on the next
+    # state update instead of being kept while the position is unknown
+    with (
+        patch("zigpy.zcl.Cluster.request", side_effect=TimeoutError),
+        pytest.raises(TimeoutError),
+    ):
+        await entity.async_set_cover_position(position=20)
+    assert entity._target_lift_position == 20
+    assert entity._lift_transition_timer is None
+    await send_attributes_report(
+        zha_gateway, cluster, {WCAttrs.current_position_tilt_percentage.id: 0}
+    )
+    assert entity._target_lift_position is None
+    await send_attributes_report(
+        zha_gateway, cluster, {WCAttrs.current_position_lift_percentage.id: 60}
+    )
+    assert _cover_state(entity) == CoverState.OPEN
+
+
 async def test_cover_failures(zha_gateway: Gateway) -> None:
     """Test ZHA cover platform failure cases."""
 
@@ -732,7 +858,7 @@ async def test_cover_failures(zha_gateway: Gateway) -> None:
 
     # test to see if it opens
     await send_attributes_report(
-        zha_gateway, cluster, {WCAttrs.current_position_lift_percentage.id: 0}
+        zha_gateway, cluster, {WCAttrs.current_position_lift_percentage: 0}
     )
 
     assert _cover_state(entity) == CoverState.OPEN
@@ -898,13 +1024,13 @@ async def test_shade(
 
     # test that the state has changed from unavailable to off
     await send_attributes_report(
-        zha_gateway, cluster_on_off, {cluster_on_off.AttributeDefs.on_off.id: 0}
+        zha_gateway, cluster_on_off, {cluster_on_off.AttributeDefs.on_off: 0}
     )
     assert _cover_state(entity) == CoverState.CLOSED
 
     # test to see if it opens
     await send_attributes_report(
-        zha_gateway, cluster_on_off, {cluster_on_off.AttributeDefs.on_off.id: 1}
+        zha_gateway, cluster_on_off, {cluster_on_off.AttributeDefs.on_off: 1}
     )
     assert _cover_state(entity) == CoverState.OPEN
 
@@ -942,7 +1068,11 @@ async def test_shade(
         assert _cover_state(entity) == CoverState.CLOSED
 
     # open from client command fails
-    await send_attributes_report(zha_gateway, cluster_level, {0: 0})
+    await send_attributes_report(
+        zha_gateway,
+        cluster_level,
+        {general.LevelControl.AttributeDefs.current_level: 0},
+    )
     assert _cover_state(entity) == CoverState.CLOSED
 
     with (
@@ -1005,7 +1135,11 @@ async def test_shade(
         assert entity.state.current_position == 47
 
     # report position change
-    await send_attributes_report(zha_gateway, cluster_level, {8: 0, 0: 100, 1: 1})
+    await send_attributes_report(
+        zha_gateway,
+        cluster_level,
+        {general.LevelControl.AttributeDefs.current_level: 100},
+    )
     assert entity.state.current_position == int(100 * 100 / 255)
 
     # stop command fails
@@ -1064,7 +1198,9 @@ async def test_keen_vent(
     assert entity.is_closing is None
 
     # test that the state has changed from unavailable to off
-    await send_attributes_report(zha_gateway, cluster_on_off, {8: 0, 0: False, 1: 1})
+    await send_attributes_report(
+        zha_gateway, cluster_on_off, {general.OnOff.AttributeDefs.on_off: False}
+    )
     assert _cover_state(entity) == CoverState.CLOSED
 
     # test entity async_update
