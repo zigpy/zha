@@ -19,8 +19,15 @@ from zigpy.profiles.zha import PROFILE_ID as ZHA_PROFILE_ID
 from zigpy.profiles.zll import PROFILE_ID as ZLL_PROFILE_ID
 from zigpy.types import ClusterId
 from zigpy.types.named import EUI64
+from zigpy.typing import UNDEFINED, UndefinedType
 import zigpy.zcl
-from zigpy.zcl import ReportingConfig
+from zigpy.zcl import (
+    AttributeReadEvent,
+    AttributeReportedEvent,
+    AttributeUpdatedEvent,
+    AttributeWrittenEvent,
+    ReportingConfig,
+)
 from zigpy.zcl.foundation import ZCLAttributeDef
 
 from zha.application import EntityType, Platform
@@ -31,6 +38,7 @@ from zha.event import EventBase
 from zha.mixins import LogMixin
 
 if TYPE_CHECKING:
+    from zha.zigbee.child_device import ChildDevice
     from zha.zigbee.device import BaseDevice, Device
     from zha.zigbee.endpoint import Endpoint
     from zha.zigbee.group import Group
@@ -40,10 +48,21 @@ _LOGGER = logging.getLogger(__name__)
 
 DEFAULT_UPDATE_GROUP_FROM_CHILD_DELAY: float = 0.5
 
+# The events carrying a new or refreshed value of a cluster attribute
+type AttributeEvent = (
+    AttributeReadEvent
+    | AttributeReportedEvent
+    | AttributeUpdatedEvent
+    | AttributeWrittenEvent
+)
+
 ENTITY_REGISTRY: dict[ClusterId | int, list[type[ZclPlatformEntity]]] = defaultdict(
     list
 )
 GROUP_ENTITY_REGISTRY: list[type[GroupEntity]] = []
+
+# `frozenset()` creates a new 216-byte object on every call, entity states share this one
+EMPTY_FROZENSET: Final[frozenset[str]] = frozenset()
 
 
 class PlatformFeatureGroup(StrEnum):
@@ -210,6 +229,8 @@ class BaseEntityState:
     device_ieee: EUI64 | None
     endpoint_id: int | None
     available: bool | None
+    # The id of the child device of `device_ieee` the entity belongs to, if any
+    child_device_id: str | None = None
 
     # For group entities
     group_id: int | None
@@ -352,6 +373,11 @@ class BaseEntity(LogMixin, EventBase):
         return self._attr_primary_weight
 
     @property
+    def child_device(self) -> ChildDevice | None:
+        """Return the child device the entity belongs to, if any."""
+        return None
+
+    @property
     def fallback_name(self) -> str | None:
         """Return the entity fallback name for when a translation key is unavailable."""
         return self._attr_fallback_name
@@ -405,7 +431,7 @@ class BaseEntity(LogMixin, EventBase):
     @property
     def migrate_unique_ids(self) -> frozenset[str]:
         """Return the previous unique ids to migrate from, if any."""
-        return frozenset(self._migrate_unique_ids)
+        return frozenset(self._migrate_unique_ids) or EMPTY_FROZENSET
 
     @cached_property
     def identifiers(self) -> BaseIdentifiers:
@@ -432,8 +458,9 @@ class BaseEntity(LogMixin, EventBase):
             entity_registry_enabled_default=self.entity_registry_enabled_default,
             enabled=self.enabled,
             primary=self.primary,
-            extra_state_attribute_names=frozenset(
-                self._attr_extra_state_attribute_names or ()
+            extra_state_attribute_names=(
+                frozenset(self._attr_extra_state_attribute_names or ())
+                or EMPTY_FROZENSET
             ),
             # Set by platform entities
             device_ieee=None,
@@ -518,10 +545,15 @@ class PlatformEntity(BaseEntity):
     """Class that represents a device-bound entity for a device platform."""
 
     # suffix to add to the unique_id of the entity. Used for multi
-    # entities using the same cluster handler/cluster id for the entity.
+    # entities using the same cluster.
     _unique_id_suffix: str | None = None
 
     _migrate_platform_unique_ids: tuple[tuple[UniqueIdMigration, str]] | None = None
+
+    # Explicitly assigns the entity to a child device of its device by child device id,
+    # or keeps it on the main device with `None`. `UNDEFINED` derives it from the
+    # endpoint (see `zha.zigbee.child_device`).
+    _attr_child_device_id: str | None | UndefinedType = UNDEFINED
 
     def __init__(
         self,
@@ -536,6 +568,7 @@ class PlatformEntity(BaseEntity):
         entity_type: EntityType | None = None,
         primary: bool | None = None,
         initially_disabled: bool = False,
+        child_device_id: str | None | UndefinedType = UNDEFINED,
         **kwargs: Any,
     ):
         """Initialize the platform entity.
@@ -555,6 +588,7 @@ class PlatformEntity(BaseEntity):
             entity_type=entity_type,
             primary=primary,
             initially_disabled=initially_disabled,
+            child_device_id=child_device_id,
         )
 
         self._unique_id_base = unique_id
@@ -565,6 +599,7 @@ class PlatformEntity(BaseEntity):
         super().__init__(unique_id=unique_id, **kwargs)
 
         self._device: BaseDevice = device
+        self._child_device: ChildDevice | None = None
 
     def _apply_entity_config(
         self,
@@ -576,6 +611,7 @@ class PlatformEntity(BaseEntity):
         entity_type: EntityType | None,
         primary: bool | None,
         initially_disabled: bool,
+        child_device_id: str | None | UndefinedType = UNDEFINED,
     ) -> None:
         """Apply the generic entity configuration keywords that are given."""
         if initially_disabled:
@@ -603,6 +639,9 @@ class PlatformEntity(BaseEntity):
         if primary is not None:
             self._attr_primary = primary
 
+        if child_device_id is not UNDEFINED:
+            self._attr_child_device_id = child_device_id
+
     @property
     def device(self) -> BaseDevice:
         """Return the device."""
@@ -626,10 +665,28 @@ class PlatformEntity(BaseEntity):
     @property
     def primary(self) -> bool:
         """Return if the entity is the primary device control."""
-        if self._attr_primary is not None:
-            return self._attr_primary
+        if self._attr_primary is False:
+            return False
 
-        return self._device.primary_entity is self
+        # An explicitly primary entity wins the election, unless it conflicts with
+        # another one on the same (child) device. Until its device has run the
+        # election (when the entity is added), no entity is primary.
+        return self._device.is_primary_entity(self)
+
+    @property
+    def explicit_child_device_id(self) -> str | None | UndefinedType:
+        """Return the explicitly assigned child device id (`None`: main device)."""
+        return self._attr_child_device_id
+
+    @property
+    def child_device(self) -> ChildDevice | None:
+        """Return the child device the entity belongs to, if any."""
+        return self._child_device
+
+    @child_device.setter
+    def child_device(self, child_device: ChildDevice | None) -> None:
+        """Set the child device the entity belongs to (set by its device)."""
+        self._child_device = child_device
 
     @cached_property
     def identifiers(self) -> PlatformEntityIdentifiers:
@@ -639,11 +696,6 @@ class PlatformEntity(BaseEntity):
             platform=self.PLATFORM,
             device_ieee=self.device.ieee,
         )
-
-    @property
-    def should_poll(self) -> bool:
-        """Return True if we need to poll for state changes."""
-        return False
 
     @property
     def available(self) -> bool:
@@ -664,6 +716,9 @@ class PlatformEntity(BaseEntity):
             super().state,
             device_ieee=self._device.ieee,
             available=self.available,
+            child_device_id=(
+                self._child_device.id if self._child_device is not None else None
+            ),
         )
 
 
@@ -692,9 +747,6 @@ class ZclPlatformEntity(PlatformEntity):
         cluster: zigpy.zcl.Cluster,
         unique_id: str | None = None,
         legacy_discovery_unique_id: str | None = None,
-        # TODO: remove this backwards compatibility shim after zha-device-handlers#5410
-        # is merged
-        from_quirk: bool = False,
         **kwargs: Any,
     ):
         """Initialize the ZCL platform entity.
@@ -702,13 +754,6 @@ class ZclPlatformEntity(PlatformEntity):
         Default-discovery entities pass no config keywords. `unique_id` overrides the
         legacy unique ID base.
         """
-
-        if from_quirk:
-            assert unique_id is None
-            assert "force_create" not in kwargs
-
-            unique_id = f"{device.ieee}-{endpoint.id}"
-            kwargs["force_create"] = True
 
         if legacy_discovery_unique_id is None:
             legacy_discovery_unique_id = (
@@ -741,6 +786,20 @@ class ZclPlatformEntity(PlatformEntity):
     def cluster(self) -> zigpy.zcl.Cluster:
         """Return the ZCL cluster backing this entity."""
         return self._cluster
+
+    def _listen_to_attribute_events(
+        self, cluster: zigpy.zcl.Cluster, handler: Callable[[AttributeEvent], None]
+    ) -> None:
+        """Call `handler` for the attribute events of a cluster until removal."""
+        for event_type in (
+            AttributeReadEvent,
+            AttributeReportedEvent,
+            AttributeUpdatedEvent,
+            AttributeWrittenEvent,
+        ):
+            self._on_remove_callbacks.append(
+                cluster.on_event(event_type.event_type, handler)
+            )
 
     @property
     def group_member(self) -> bool:
@@ -882,4 +941,13 @@ class GroupEntity(BaseEntity):
 
     async def async_update(self, _: Any | None = None) -> None:
         """Update the state of this group entity."""
+        self.update()
+
+    def on_members_changed(self) -> None:
+        """Recompute the state after members were added to or removed from the group.
+
+        Existing group entities are kept rather than replaced by the ones that
+        rediscovery creates, so their state has to be recomputed from the new set
+        of members.
+        """
         self.update()

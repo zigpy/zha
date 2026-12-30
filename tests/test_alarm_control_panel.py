@@ -1,10 +1,12 @@
 """Test zha alarm control panel."""
 
+import gc
 import logging
 from unittest.mock import AsyncMock, call, patch, sentinel
 
 import pytest
 from zigpy.device import ZigbeeDevice
+from zigpy.exceptions import DeliveryError
 from zigpy.zcl.clusters import security
 import zigpy.zcl.foundation as zcl_f
 
@@ -16,6 +18,68 @@ from zha.application.platforms.alarm_control_panel.const import AlarmState
 from zha.zigbee.device import Device
 
 _LOGGER = logging.getLogger(__name__)
+
+
+@pytest.mark.parametrize("error", [DeliveryError("asleep"), TimeoutError()])
+async def test_alarm_control_panel_asleep(
+    zha_gateway: Gateway,
+    caplog: pytest.LogCaptureFixture,
+    error: Exception,
+) -> None:
+    """Test that failing to reach a sleeping keypad is not logged as an error."""
+    zigpy_device: ZigbeeDevice = await zigpy_device_from_json(
+        zha_gateway.application_controller,
+        "tests/data/devices/frient-a-s-kepzb-110-0x00020005.json",
+    )
+    zha_device: Device = await join_zigpy_device(zha_gateway, zigpy_device)
+    alarm_entity = zha_device.get_entity(Platform.ALARM_CONTROL_PANEL)
+
+    with patch(
+        "zigpy.zcl.clusters.security.IasAce.client_command",
+        new=AsyncMock(side_effect=error),
+    ) as client_command:
+        await alarm_entity.async_alarm_arm_away("4321")
+        await zha_gateway.async_block_till_done()
+
+    assert client_command.await_count == 2
+    assert alarm_entity.state.alarm_state == AlarmState.ARMED_AWAY
+
+    # asyncio logs the exceptions nobody retrieved when it destroys the tasks
+    gc.collect()
+    assert "never retrieved" not in caplog.text
+    assert "Failed to send arm_response" in caplog.text
+    assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
+
+
+async def test_alarm_control_panel_default_response_first(zha_gateway: Gateway) -> None:
+    """Test that the default response is not held up by the replies of the panel."""
+    zigpy_device: ZigbeeDevice = await zigpy_device_from_json(
+        zha_gateway.application_controller,
+        "tests/data/devices/frient-a-s-kepzb-110-0x00020005.json",
+    )
+    await join_zigpy_device(zha_gateway, zigpy_device)
+    cluster = zigpy_device.endpoints[44].out_clusters[security.IasAce.cluster_id]
+    arm = security.IasAce.ServerCommandDefs.arm
+
+    with patch.object(zigpy_device, "request", new=AsyncMock()) as request:
+        cluster.handle_message(
+            zcl_f.ZCLHeader.cluster(
+                tsn=0x42,
+                command_id=arm.id,
+                direction=zcl_f.Direction.Client_to_Server,
+            ),
+            arm.schema(security.IasAce.ArmMode.Arm_All_Zones, "4321", 0),
+        )
+        await zha_gateway.async_block_till_done()
+
+    headers = [
+        zcl_f.ZCLHeader.deserialize(c.kwargs["data"])[0] for c in request.mock_calls
+    ]
+    assert [(h.frame_control.is_cluster, h.command_id) for h in headers] == [
+        (False, zcl_f.GeneralCommand.Default_Response),
+        (True, security.IasAce.ClientCommandDefs.arm_response.id),
+        (True, security.IasAce.ClientCommandDefs.panel_status_changed.id),
+    ]
 
 
 @patch(
@@ -151,6 +215,23 @@ async def test_alarm_control_panel(
         "cluster_command", 1, 0, [security.IasAce.ArmMode.Arm_Night_Sleep_Only, "", 0]
     )
     await zha_gateway.async_block_till_done()
+    assert alarm_entity.state.alarm_state == AlarmState.ARMED_NIGHT
+
+    # panel asks for the current status
+    cluster.client_command.reset_mock()
+    cluster.listener_event("cluster_command", 1, 7, [])
+    await zha_gateway.async_block_till_done()
+    assert cluster.client_command.mock_calls == [
+        call(
+            5,
+            security.IasAce.PanelStatus.Armed_Night,
+            0,
+            security.IasAce.AudibleNotification.Default_Sound,
+            security.IasAce.AlarmStatus.No_Alarm,
+            tsn=1,
+        )
+    ]
+    assert cluster.client_command.await_count == 1
     assert alarm_entity.state.alarm_state == AlarmState.ARMED_NIGHT
 
     # disarm from panel with bad code

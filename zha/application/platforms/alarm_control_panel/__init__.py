@@ -236,8 +236,9 @@ class AlarmControlPanel(BaseAlarmControlPanel, ZclPlatformEntity):
         )
 
         arm_notification = self._arm_map[mode](code)
-        self._device.gateway.async_create_task(
-            self._cluster.arm_response(arm_notification, tsn=tsn)
+        self._device.gateway.async_send_in_background(
+            self._cluster.arm_response(arm_notification, tsn=tsn),
+            name=f"arm_response_{self.unique_id}",
         )
 
         if self.invalid_tries >= self.max_invalid_tries:
@@ -356,7 +357,9 @@ class AlarmControlPanel(BaseAlarmControlPanel, ZclPlatformEntity):
             self.alarm_status,
             tsn=tsn,
         )
-        self._device.gateway.async_create_task(response)
+        self._device.gateway.async_send_in_background(
+            response, name=f"panel_status_response_{self.unique_id}"
+        )
 
     def _emit_panel_status_changed(self) -> None:
         """Handle the IAS ACE panel status changed command."""
@@ -366,7 +369,9 @@ class AlarmControlPanel(BaseAlarmControlPanel, ZclPlatformEntity):
             AceCluster.AudibleNotification.Default_Sound,
             self.alarm_status,
         )
-        self._device.gateway.async_create_task(response)
+        self._device.gateway.async_send_in_background(
+            response, name=f"panel_status_changed_{self.unique_id}"
+        )
         self.maybe_emit_state_changed_event()
 
     def _get_bypassed_zone_list(self):
