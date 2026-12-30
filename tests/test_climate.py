@@ -1051,6 +1051,67 @@ async def test_preset_setting(
     assert thrm_cluster.write_attributes.call_args[0][0] == {"set_occupancy": 1}
 
 
+async def test_sinope_away_preset_after_restart(zha_gateway: Gateway) -> None:
+    """Test that the away preset is kept when ZHA restarts."""
+    zha_device = await device_climate_sinope(zha_gateway)
+    zigpy_device = zha_device.device
+    thrm_cluster = zigpy_device.endpoints[1].thermostat
+    entity: ThermostatEntity = get_entity(
+        zha_device, platform=Platform.CLIMATE, entity_type=ThermostatEntity
+    )
+    await entity.async_set_hvac_mode(HVACMode.HEAT)
+    await send_attributes_report(
+        zha_gateway,
+        thrm_cluster,
+        {
+            Thermostat.AttributeDefs.occupied_heating_setpoint: 2100,
+            Thermostat.AttributeDefs.unoccupied_heating_setpoint: 1600,
+        },
+    )
+    await entity.async_set_preset_mode("away")
+    assert entity.state.preset_mode == "away"
+    assert entity.state.target_temperature == 16.0
+
+    async def restart() -> ThermostatEntity:
+        """Create the ZHA device again, from the attribute cache."""
+        old_device = zha_gateway._devices.pop(zigpy_device.ieee)
+        await old_device.async_teardown(emit_entity_events=False)
+        new_device = zha_gateway.get_or_create_device(zigpy_device)
+        await new_device.async_initialize(from_cache=True)
+        await zha_gateway.async_block_till_done()
+        return get_entity(
+            new_device, platform=Platform.CLIMATE, entity_type=ThermostatEntity
+        )
+
+    entity = await restart()
+    assert entity.state.preset_mode == "away"
+    assert entity.state.target_temperature == 16.0
+
+    # Leaving away mode is written to the thermostat
+    thrm_cluster.write_attributes.reset_mock()
+    await entity.async_set_preset_mode("none")
+    assert thrm_cluster.write_attributes.call_count == 1
+    assert thrm_cluster.write_attributes.call_args[0][0] == {"set_occupancy": 1}
+    assert entity.state.preset_mode == "none"
+    assert entity.state.target_temperature == 21.0
+
+    entity = await restart()
+    assert entity.state.preset_mode == "none"
+
+    # Away mode that the thermostat has left by itself does not come back either
+    await entity.async_set_preset_mode("away")
+    assert entity.state.preset_mode == "away"
+    await send_attributes_report(
+        zha_gateway,
+        thrm_cluster,
+        {Thermostat.AttributeDefs.occupied_heating_setpoint: 1950},
+    )
+    assert entity.state.preset_mode == "none"
+
+    entity = await restart()
+    assert entity.state.preset_mode == "none"
+
+
 async def test_preset_setting_invalid(
     zha_gateway: Gateway,
 ):

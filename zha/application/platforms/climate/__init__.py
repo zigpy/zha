@@ -986,6 +986,15 @@ class SinopeTechnologiesThermostat(Thermostat):
         """Initialize ZHA Thermostat instance."""
         super().__init__(endpoint=endpoint, device=device, **kwargs)
         self._presets = [Preset.AWAY, Preset.NONE]
+
+        # The thermostat stays in away mode when ZHA restarts. zigpy restores the
+        # last written occupancy from its database before the entity is created.
+        if (
+            "set_occupancy" in self._cluster.attributes_by_name
+            and self._cluster.get("set_occupancy") == 0
+        ):
+            self._preset = Preset.AWAY
+
         self._sinope_cluster = endpoint.zigpy_endpoint.in_clusters[
             SINOPE_MANUFACTURER_CLUSTER
         ]
@@ -995,6 +1004,24 @@ class SinopeTechnologiesThermostat(Thermostat):
         """Recompute capabilities and feature flags."""
         super().recompute_capabilities()
         self._supported_features |= ClimateEntityFeature.PRESET_MODE
+
+    async def _handle_attribute_updated(
+        self,
+        event: AttributeReadEvent
+        | AttributeReportedEvent
+        | AttributeUpdatedEvent
+        | AttributeWrittenEvent,
+    ) -> None:
+        """Handle attribute update from device."""
+        was_away = self._preset == Preset.AWAY
+        await super()._handle_attribute_updated(event)
+
+        # The thermostat has left away mode by itself. Update the last written
+        # occupancy, so that the preset does not come back when ZHA restarts.
+        if was_away and self._preset == Preset.NONE:
+            self._cluster.update_attribute(
+                self._cluster.find_attribute("set_occupancy"), 1
+            )
 
     def on_add(self) -> None:
         """Run when entity is added."""
