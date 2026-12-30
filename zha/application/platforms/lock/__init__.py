@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 import dataclasses
-from typing import TYPE_CHECKING, Any, Literal, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from zigpy.zcl import (
     AttributeReadEvent,
@@ -214,7 +214,10 @@ class DoorLock(BaseLock, ZclPlatformEntity):
     def restore_external_state_attributes(
         self,
         *,
-        state: Literal["locked", "unlocked"] | None,
+        state: str | None,
     ) -> None:
         """Restore extra state attributes that are stored outside of the ZCL cache."""
-        self._state = state
+        # Home Assistant restores its last state, which can also be "unavailable":
+        # only a locked or unlocked state replaces the one from the attribute cache
+        if state in (STATE_LOCKED, STATE_UNLOCKED):
+            self._state = state
