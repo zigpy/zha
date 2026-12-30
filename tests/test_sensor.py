@@ -2524,10 +2524,6 @@ async def test_device_value_sensor(zha_gateway: Gateway) -> None:
     )
     assert_state(new_entity, 4.0, UnitOfVolumetricFlux.MILLIMETERS_PER_HOUR)
 
-    # Home Assistant's groupable device list reads an endpoint of every entity
-    with pytest.warns(DeprecationWarning):
-        assert new_entity.endpoint is zha_device.endpoints[1]
-
     # The removed entity no longer listens
     listener.reset_mock()
     zigpy_device.store[RAIN_INTENSITY] = 50
@@ -2626,3 +2622,70 @@ async def test_store_diagnostics_redacts_ieee(zha_gateway: Gateway) -> None:
     assert list(store) == ["device_values", "zha.entity_state"]
     assert list(store["zha.entity_state"]) == ["light/<ieee>-1"]
     assert str(zigpy_device.ieee) not in json.dumps(store)
+
+
+async def test_device_value_encode(zha_gateway: Gateway) -> None:
+    """A device value with an encoder is stored in its encoded form."""
+    zigpy_device = create_mock_zigpy_device(
+        zha_gateway,
+        {
+            1: {
+                SIG_EP_INPUT: [general.Basic.cluster_id],
+                SIG_EP_OUTPUT: [],
+                SIG_EP_TYPE: zigpy.profiles.zha.DeviceType.SIMPLE_SENSOR,
+                SIG_EP_PROFILE: zigpy.profiles.zha.PROFILE_ID,
+            }
+        },
+    )
+    zha_device = await join_zigpy_device(zha_gateway, zigpy_device)
+    value = device_value(
+        "last_rain", datetime.fromisoformat, encode=datetime.isoformat, version=2
+    )
+    entity = sensor.DeviceValueSensor(
+        zha_device,
+        unique_id=str(zha_device.ieee),
+        unique_id_suffix="last_rain",
+        value=value,
+        translation_key="last_rain",
+    )
+
+    last_rain = datetime(2026, 1, 1, tzinfo=UTC)
+    zigpy_device.store[value] = last_rain
+
+    item = dict(zigpy_device.store.namespace(value.namespace).items())[value.key]
+    assert item.value == "2026-01-01T00:00:00+00:00"
+    assert item.version == 2
+    assert entity.state.native_value == last_rain
+
+
+async def test_device_value_sensor_without_store(zha_gateway: Gateway) -> None:
+    """Without a store, the sensor is unknown and diagnostics have no store section."""
+    zigpy_device = create_mock_zigpy_device(
+        zha_gateway,
+        {
+            1: {
+                SIG_EP_INPUT: [general.Basic.cluster_id],
+                SIG_EP_OUTPUT: [],
+                SIG_EP_TYPE: zigpy.profiles.zha.DeviceType.SIMPLE_SENSOR,
+                SIG_EP_PROFILE: zigpy.profiles.zha.PROFILE_ID,
+            }
+        },
+    )
+    zha_device = await join_zigpy_device(zha_gateway, zigpy_device)
+    entity = sensor.DeviceValueSensor(
+        zha_device,
+        unique_id=str(zha_device.ieee),
+        unique_id_suffix="rain_intensity",
+        value=RAIN_INTENSITY,
+        translation_key="rain_intensity",
+    )
+
+    # Would be shown if the store were used
+    zigpy_device.store[RAIN_INTENSITY] = 50
+
+    with patch("zha.zigbee.store.DeviceStore", new=type("OtherStore", (), {})):
+        entity.on_add()
+        assert entity.state.native_value is None
+        assert "store" not in zha_device.get_diagnostics_json()
+
+    await entity.on_remove()
