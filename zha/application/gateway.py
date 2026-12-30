@@ -48,7 +48,7 @@ from zha.application.const import (
     ZHA_GW_MSG_RAW_INIT,
     RadioType,
 )
-from zha.application.helpers import DeviceAvailabilityChecker, GlobalUpdater, ZHAData
+from zha.application.helpers import GlobalUpdater, ZHAData
 from zha.async_ import (
     AsyncUtilMixin,
     create_eager_task,
@@ -74,6 +74,8 @@ from zha.zigbee.group import Group, GroupInfo, GroupMemberReference
 
 BLOCK_LOG_TIMEOUT: Final[int] = 60
 SHUT_DOWN_DELAY_S: Final[float] = 0.1
+# Devices pinged at once by their availability checks
+_AVAILABILITY_CHECK_CONCURRENCY: Final[int] = 20
 
 # Valid Zigbee group identifiers, per ZCL R8 section 3.6.1. A device answers
 # `INVALID_VALUE` to an `AddGroup` for anything outside this range, per ZCL R8
@@ -227,8 +229,10 @@ class Gateway(AsyncUtilMixin, EventBase):
         self._reload_task: asyncio.Task | None = None
 
         self.global_updater: GlobalUpdater = GlobalUpdater(self)
-        self._device_availability_checker: DeviceAvailabilityChecker = (
-            DeviceAvailabilityChecker(self)
+        # Limits the devices pinged at once by their availability checks: most are
+        # due at different times, but the ones overdue at startup are due together
+        self.availability_check_semaphore: asyncio.Semaphore = asyncio.Semaphore(
+            _AVAILABILITY_CHECK_CONCURRENCY
         )
         self.config.gateway = self
 
@@ -318,7 +322,6 @@ class Gateway(AsyncUtilMixin, EventBase):
         self.application_controller.add_listener(self)
         self.application_controller.groups.add_listener(self)
         self.global_updater.start()
-        self._device_availability_checker.start()
 
     async def async_initialize(self) -> None:
         """Initialize controller and connect radio."""
@@ -1022,13 +1025,14 @@ class Gateway(AsyncUtilMixin, EventBase):
         self.shutting_down = True
 
         self.global_updater.stop()
-        self._device_availability_checker.stop()
 
         if self.application_controller is not None:
             self.application_controller.remove_listener(self)
             self.application_controller.groups.remove_listener(self)
 
         for device in self._devices.values():
+            # Also when `on_remove` fails, so no availability check outlives the gateway
+            device.stop_availability_check()
             try:
                 await device.on_remove()
             except Exception:
