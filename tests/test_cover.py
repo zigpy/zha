@@ -6,6 +6,7 @@ import asyncio
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from zhaquirks.builder import QuirkBuilder
 import zigpy.profiles.zha
 import zigpy.types
 from zigpy.zcl.clusters import closures, general
@@ -31,9 +32,15 @@ from zha.application.platforms.cover import (
     LIFT_MOVEMENT_TIMEOUT_RANGE,
     TILT_MOVEMENT_TIMEOUT_RANGE,
 )
-from zha.application.platforms.cover.const import WCT, CoverEntityFeature, CoverState
+from zha.application.platforms.cover.const import (
+    WCT,
+    CoverDeviceClass,
+    CoverEntityFeature,
+    CoverState,
+)
 from zha.const import STATE_CHANGED
 from zha.exceptions import ZHAException
+from zha.quirks import DEVICE_REGISTRY, DeviceRegistry
 from zha.zigbee.device import Device
 
 Default_Response = zcl_f.GENERAL_COMMANDS[zcl_f.GeneralCommand.Default_Response].schema
@@ -104,16 +111,23 @@ async def device_cover_mock(
     zha_gateway: Gateway,
     current_position_lift_percentage: int | None,
     current_position_tilt_percentage: int | None,
-    window_covering_type: WCT,
+    window_covering_type: WCT | None,
+    registry: DeviceRegistry = DEVICE_REGISTRY,
+    from_cache: bool = True,
 ) -> tuple[Device, zigpy.device.ZigbeeDevice]:
     """Return a mock zha cover device and its corresponding zipgy device."""
 
-    zigpy_device = create_mock_zigpy_device(zha_gateway, ZIGPY_COVER_DEVICE)
+    zigpy_device = create_mock_zigpy_device(
+        zha_gateway, ZIGPY_COVER_DEVICE, registry=registry
+    )
     cluster = zigpy_device.endpoints[1].window_covering
     cluster.PLUGGED_ATTR_READS = {
-        WCAttrs.window_covering_type.name: window_covering_type,
         WCAttrs.config_status.name: WCCS(~WCCS.Open_up_commands_reversed),
     }
+    if window_covering_type is not None:
+        cluster.PLUGGED_ATTR_READS[WCAttrs.window_covering_type.name] = (
+            window_covering_type
+        )
     if current_position_lift_percentage is not None:
         cluster.PLUGGED_ATTR_READS[WCAttrs.current_position_lift_percentage.name] = (
             current_position_lift_percentage
@@ -122,7 +136,8 @@ async def device_cover_mock(
         cluster.PLUGGED_ATTR_READS[WCAttrs.current_position_tilt_percentage.name] = (
             current_position_tilt_percentage
         )
-    update_attribute_cache(cluster)
+    if from_cache:
+        update_attribute_cache(cluster)
     zha_device = await join_zigpy_device(zha_gateway, zigpy_device)
 
     return (zha_device, zigpy_device)
@@ -714,6 +729,80 @@ async def test_cover_recompute_capabilities_on_type_update(
         | CoverEntityFeature.SET_TILT_POSITION
     )
     assert len(subscriber.mock_calls) == 1
+
+
+async def test_cover_device_class_new_device(zha_gateway: Gateway) -> None:
+    """Test that a cover has its device class once its type is read when it joins."""
+    zha_device, _ = await device_cover_mock(
+        zha_gateway,
+        current_position_lift_percentage=None,
+        current_position_tilt_percentage=None,
+        window_covering_type=WCT.Drapery,
+        from_cache=False,
+    )
+    entity = get_entity(zha_device, platform=Platform.COVER)
+    assert entity.state.device_class == CoverDeviceClass.CURTAIN
+
+
+@pytest.mark.parametrize(
+    ("window_covering_type", "device_class"),
+    [(None, None), (WCT.Rollershade, CoverDeviceClass.SHADE)],
+)
+async def test_cover_device_class_on_type_update(
+    zha_gateway: Gateway,
+    window_covering_type: WCT | None,
+    device_class: CoverDeviceClass | None,
+) -> None:
+    """Test that the device class follows a type that arrives or changes later."""
+    zha_device, zigpy_cover_device = await device_cover_mock(
+        zha_gateway,
+        current_position_lift_percentage=None,
+        current_position_tilt_percentage=None,
+        window_covering_type=window_covering_type,
+    )
+    cluster = zigpy_cover_device.endpoints[1].window_covering
+    entity = get_entity(zha_device, platform=Platform.COVER)
+    assert entity.state.device_class == device_class
+
+    subscriber = MagicMock()
+    entity.on_event(STATE_CHANGED, subscriber)
+    await send_attributes_report(
+        zha_gateway, cluster, {WCAttrs.window_covering_type: WCT.Drapery}
+    )
+
+    assert entity.state.device_class == CoverDeviceClass.CURTAIN
+    assert len(subscriber.mock_calls) == 1
+    assert subscriber.mock_calls[0].args[0].state_diff == {
+        "device_class": CoverDeviceClass.CURTAIN
+    }
+
+
+async def test_cover_device_class_from_quirk(zha_gateway: Gateway) -> None:
+    """Test that a device class set by a quirk wins over the one of the type."""
+    registry = DeviceRegistry()
+    (
+        QuirkBuilder("FakeManufacturer", "FakeModel")
+        .change_entity_metadata(
+            cluster_id=closures.WindowCovering.cluster_id,
+            new_device_class=CoverDeviceClass.CURTAIN,
+        )
+        .add_to_registry(registry)
+    )
+    zha_device, zigpy_cover_device = await device_cover_mock(
+        zha_gateway,
+        current_position_lift_percentage=None,
+        current_position_tilt_percentage=None,
+        window_covering_type=WCT.Rollershade,
+        registry=registry,
+    )
+    cluster = zigpy_cover_device.endpoints[1].window_covering
+    entity = get_entity(zha_device, platform=Platform.COVER)
+    assert entity.state.device_class == CoverDeviceClass.CURTAIN
+
+    await send_attributes_report(
+        zha_gateway, cluster, {WCAttrs.window_covering_type: WCT.Awning}
+    )
+    assert entity.state.device_class == CoverDeviceClass.CURTAIN
 
 
 async def test_cover_unknown_position(zha_gateway: Gateway) -> None:
