@@ -3,6 +3,7 @@
 import asyncio
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+import dataclasses
 import logging
 import time
 from typing import Any
@@ -1549,6 +1550,224 @@ async def test_async_bind_to_group(
 
     m1 = "0xb79c: Unbind_req 00:0d:7f:00:0a:90:69:e8, ep: 3, cluster: 6"
     assert f"{m1} to group: 0x1001 completed: [<Status.SUCCESS: 0>]" in caplog.text
+
+
+async def test_bind_to_group_continues_after_failure(zha_gateway: Gateway) -> None:
+    """Test that the other clusters are bound to a group if one can't be bound."""
+    zigpy_dev = zigpy_device(zha_gateway)
+    zigpy_dev.endpoints[3].add_output_cluster(general.OnOff.cluster_id)
+    zigpy_dev.endpoints[3].add_output_cluster(general.LevelControl.cluster_id)
+    zha_device = await join_zigpy_device(zha_gateway, zigpy_dev)
+
+    clusters = [general.OnOff.cluster_id, general.LevelControl.cluster_id]
+    bindings = [
+        ClusterBinding(name="", type=CLUSTER_TYPE_OUT, id=cluster_id, endpoint_id=3)
+        for cluster_id in clusters
+    ]
+    # Bindings of the ZDO endpoint are ignored
+    zdo_binding = ClusterBinding(name="", type=CLUSTER_TYPE_OUT, id=6, endpoint_id=0)
+
+    requested = []
+    bound = []
+
+    async def request(command, ieee, endpoint_id, cluster_id, destination):
+        assert command == zdo_t.ZDOCmd.Bind_req
+        requested.append((endpoint_id, cluster_id))
+        if cluster_id == clusters[0]:
+            raise TimeoutError
+        # The answer arrives after the other request failed
+        await asyncio.sleep(1)
+        bound.append((endpoint_id, cluster_id))
+        return [0]
+
+    with patch.object(zigpy_dev.zdo, "request", request):
+        await zha_device.async_bind_to_group(0x1001, [zdo_binding, *bindings])
+
+    assert requested == [(3, cluster_id) for cluster_id in clusters]
+    assert bound == [(3, clusters[1])]
+
+
+async def test_device_offline_and_back(zha_gateway: Gateway) -> None:
+    """Test that a device tells once that it is offline, and is read once it is back."""
+    zigpy_dev = zigpy_device(zha_gateway)
+    zha_device = await join_zigpy_device(zha_gateway, zigpy_dev)
+    entity = get_entity(zha_device, Platform.SWITCH)
+    on_off = zigpy_dev.endpoints[3].on_off
+
+    zha_events: list[ZHAEvent] = []
+    availability: list[bool] = []
+    zha_device.on_event("zha_event", zha_events.append)
+    entity.on_event(
+        STATE_CHANGED, lambda event: availability.append(event.state_diff["available"])
+    )
+
+    zha_device.update_available(False)
+    zha_device.update_available(False)
+    await zha_gateway.async_block_till_done()
+
+    assert [event.data for event in zha_events] == [
+        {"device_event_type": "device_offline"}
+    ]
+    assert availability == [False]
+
+    # Reports were missed in the meantime, so the cached state isn't used
+    on_off.read_attributes.reset_mock()
+    zha_device.update_available(True)
+    zha_device.update_available(True)
+    await zha_gateway.async_block_till_done()
+
+    assert [
+        (c.kwargs["allow_cache"], c.kwargs["only_cache"])
+        for c in on_off.read_attributes.await_args_list
+        if "on_off" in c.args[0]
+    ] == [(False, False)]
+    assert availability == [False, True]
+    assert len(zha_events) == 1
+
+
+async def test_custom_configuration_of_quirk(zha_gateway: Gateway) -> None:
+    """Test that a quirk's own configuration is applied before ZHA's."""
+    zigpy_dev = zigpy_device(zha_gateway)
+    zha_device = zha_gateway.get_or_create_device(zigpy_dev)
+
+    steps = mock.Mock()
+
+    async def apply_custom_configuration() -> None:
+        await asyncio.sleep(1)
+        steps.custom()
+
+    zigpy_dev.apply_custom_configuration = apply_custom_configuration
+    steps.attach_mock(zigpy_dev.endpoints[3].on_off.bind, "bind")
+    zha_device.on_event("zha_device_configured", steps.configured)
+
+    await zha_device.async_configure()
+    assert [name for name, _, _ in steps.mock_calls] == ["custom", "bind", "configured"]
+
+    # A quirk can also skip the configuration by ZHA
+    steps.reset_mock()
+    zha_device.__dict__.pop("skip_configuration", None)
+    with patch.object(Device, "_quirk_skip_configuration", return_value=True):
+        await zha_device.async_configure()
+    assert [name for name, _, _ in steps.mock_calls] == ["custom", "configured"]
+
+
+async def test_get_entity(zha_gateway: Gateway) -> None:
+    """Test looking up an entity by its platform, endpoint and cluster."""
+    zigpy_dev = create_mock_zigpy_device(
+        zha_gateway,
+        {
+            endpoint_id: {
+                SIG_EP_INPUT: [general.Basic.cluster_id, general.OnOff.cluster_id],
+                SIG_EP_OUTPUT: [],
+                SIG_EP_TYPE: zigpy.profiles.zha.DeviceType.ON_OFF_SWITCH,
+                SIG_EP_PROFILE: zigpy.profiles.zha.PROFILE_ID,
+            }
+            for endpoint_id in (1, 2)
+        },
+    )
+    zha_device = await join_zigpy_device(zha_gateway, zigpy_dev)
+
+    first = zha_device.get_entity(Platform.SWITCH, endpoint_id=1)
+    second = zha_device.get_entity(Platform.SWITCH, endpoint_id=2, cluster_id=6)
+    assert (first.endpoint.id, second.endpoint.id) == (1, 2)
+    assert zha_device.get_entity(Platform.SWITCH, pick_first=True) is first
+
+    # The signal sensors belong to no endpoint
+    for kwargs in (
+        {},
+        {"cluster_id": general.OnOff.cluster_id},
+        {"endpoint_id": 3},
+        {"endpoint_id": 1, "cluster_id": general.Basic.cluster_id},
+        {"endpoint_id": 3, "pick_first": True},
+    ):
+        with pytest.raises(LookupError):
+            zha_device.get_entity(Platform.SWITCH, **kwargs)
+    with pytest.raises(LookupError):
+        zha_device.get_entity(Platform.SENSOR, endpoint_id=1)
+
+
+async def test_extended_device_info(zha_gateway: Gateway) -> None:
+    """Test the network topology and endpoint names in the device information."""
+    zigpy_dev = zigpy_device(zha_gateway)
+    zigpy_dev.add_endpoint(4).profile_id = 0xC001
+    zha_device = await join_zigpy_device(zha_gateway, zigpy_dev)
+    ieee = zigpy.types.EUI64.convert("01:2d:6f:00:0a:90:69:e8")
+    extended_pan_id = zigpy.types.ExtendedPanId.convert("02:2d:6f:00:0a:90:69:e8")
+
+    topology = zha_gateway.application_controller.topology
+    topology.neighbors[zigpy_dev.ieee] = [
+        zdo_t.Neighbor(
+            extended_pan_id=extended_pan_id,
+            ieee=ieee,
+            nwk=0x1234,
+            device_type=zdo_t.Neighbor.DeviceType.Router,
+            rx_on_when_idle=zdo_t.Neighbor.RxOnWhenIdle.On,
+            relationship=zdo_t.Neighbor.Relationship.Child,
+            reserved1=0,
+            permit_joining=zdo_t.Neighbor.PermitJoins.Accepting,
+            reserved2=0,
+            depth=2,
+            lqi=200,
+        )
+    ]
+    topology.routes[zigpy_dev.ieee] = [
+        zdo_t.Route(
+            DstNWK=0x1234,
+            RouteStatus=zdo_t.RouteStatus.Active,
+            MemoryConstrained=0,
+            ManyToOne=1,
+            RouteRecordRequired=1,
+            Reserved=0,
+            NextHop=0x5678,
+        ),
+        zdo_t.Route(
+            DstNWK=0x2345,
+            RouteStatus=zdo_t.RouteStatus.Inactive,
+            MemoryConstrained=1,
+            ManyToOne=0,
+            RouteRecordRequired=1,
+            Reserved=0,
+            NextHop=0x6789,
+        ),
+    ]
+
+    info = zha_device.extended_device_info
+    assert [dataclasses.asdict(neighbor) for neighbor in info.neighbors] == [
+        {
+            "device_type": "Router",
+            "rx_on_when_idle": "On",
+            "relationship": "Child",
+            "extended_pan_id": extended_pan_id,
+            "ieee": ieee,
+            "nwk": 0x1234,
+            "permit_joining": "Accepting",
+            "depth": 2,
+            "lqi": 200,
+        }
+    ]
+    assert [dataclasses.asdict(route) for route in info.routes] == [
+        {
+            "dest_nwk": 0x1234,
+            "route_status": "Active",
+            "memory_constrained": 0,
+            "many_to_one": 1,
+            "route_record_required": 1,
+            "next_hop": 0x5678,
+        },
+        {
+            "dest_nwk": 0x2345,
+            "route_status": "Inactive",
+            "memory_constrained": 1,
+            "many_to_one": 0,
+            "route_record_required": 1,
+            "next_hop": 0x6789,
+        },
+    ]
+    assert [endpoint.name for endpoint in info.endpoint_names] == [
+        "ON_OFF_SWITCH",
+        "unknown None device_type of 0xc001 profile id",
+    ]
+    assert info.signature == zha_device.zigbee_signature
 
 
 async def test_device_automation_triggers(
