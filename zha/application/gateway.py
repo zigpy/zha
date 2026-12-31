@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections import defaultdict
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass
@@ -52,6 +53,7 @@ from zha.application.const import (
 from zha.application.helpers import GlobalUpdater, ZHAData
 from zha.async_ import (
     AsyncUtilMixin,
+    cancelling,
     create_eager_task,
     gather_with_limited_concurrency,
 )
@@ -214,6 +216,13 @@ class Gateway(AsyncUtilMixin, EventBase):
         self.config: ZHAData = config
         self._devices: dict[EUI64, BaseDevice] = {}
         self._groups: dict[int, Group] = {}
+        # An initialization, a rebuild after a re-interview and the teardown of a
+        # removed device must not run at the same time for a device
+        self._device_locks: defaultdict[EUI64, asyncio.Lock] = defaultdict(asyncio.Lock)
+        # An operation can be cancelled by the next one, which then has to do the rest:
+        # finish the rebuild after a re-interview, and announce a new device as such
+        self._unfinished_rebuilds: set[EUI64] = set()
+        self._unannounced_joins: set[EUI64] = set()
         self.application_controller: ControllerApplication = None
         self.coordinator_zha_device: Device | None = None
 
@@ -518,20 +527,9 @@ class Gateway(AsyncUtilMixin, EventBase):
                 "Cancelling previous initialization task for device %s",
                 str(device.ieee),
             )
-            self._device_init_tasks[device.ieee].cancel()
-        self._device_init_tasks[device.ieee] = init_task = self.async_create_task(
-            self.async_device_initialized(device),
-            name=f"device_initialized_task_{str(device.ieee)}:0x{device.nwk:04x}",
-            eager_start=True,
+        self._start_device_init_task(
+            device, self.async_device_initialized, "device_initialized_task"
         )
-
-        def _remove_init_task(task: asyncio.Task) -> None:
-            # Only remove the entry if it still points at this task; a cancelled
-            # task's done-callback must not pop the replacement task's entry.
-            if self._device_init_tasks.get(device.ieee) is task:
-                del self._device_init_tasks[device.ieee]
-
-        init_task.add_done_callback(_remove_init_task)
 
     def device_reinterviewed(self, device: zigpy.device.BaseDevice) -> None:
         """Handle zigpy device_reinterviewed event (e.g. after OTA or reconfigure)."""
@@ -540,10 +538,30 @@ class Gateway(AsyncUtilMixin, EventBase):
                 "Cancelling previous initialization task for reinterviewed device %s",
                 str(device.ieee),
             )
-            self._device_init_tasks[device.ieee].cancel()
+        if device.ieee in self._devices:
+            self._unfinished_rebuilds.add(device.ieee)
+        self._start_device_init_task(
+            device, self._async_device_reinterviewed, "device_reinterviewed_task"
+        )
+
+    def _start_device_init_task(
+        self,
+        device: zigpy.device.BaseDevice,
+        operation: Callable[[zigpy.device.BaseDevice], Awaitable[Any]],
+        name: str,
+    ) -> None:
+        """Run an operation on a device in place of the one that is still running."""
+        if (previous_task := self._device_init_tasks.get(device.ieee)) is not None:
+            previous_task.cancel()
+
+        async def run_operation() -> None:
+            # The cancelled operation may still have to finish tearing down entities
+            async with self._device_locks[device.ieee]:
+                await operation(device)
+
         self._device_init_tasks[device.ieee] = init_task = self.async_create_task(
-            self._async_device_reinterviewed(device),
-            name=f"device_reinterviewed_task_{str(device.ieee)}:0x{device.nwk:04x}",
+            run_operation(),
+            name=f"{name}_{str(device.ieee)}:0x{device.nwk:04x}",
             eager_start=True,
         )
 
@@ -555,17 +573,31 @@ class Gateway(AsyncUtilMixin, EventBase):
 
         init_task.add_done_callback(_remove_init_task)
 
+    def _is_operation_superseded(self, zha_device: BaseDevice) -> bool:
+        """Return whether the running operation on a device must not go on.
+
+        It is cancelled by a removal, a newer operation or the shutdown, but tearing
+        down an entity absorbs the cancellation. So this has to be checked after it. A
+        listener can also remove the device before the operation is known as running.
+        """
+        task = asyncio.current_task()
+        assert task is not None
+        return cancelling(task) or self._devices.get(zha_device.ieee) is not zha_device
+
     async def _async_device_reinterviewed(
         self, new_zigpy_device: zigpy.device.BaseDevice
-    ) -> None:
-        """Rebuild a ZHA device after zigpy swapped the underlying device."""
+    ) -> BaseDevice | None:
+        """Rebuild a ZHA device after zigpy swapped the underlying device.
+
+        Returns the device, which can be a new object, or None if it isn't finished.
+        """
         zha_device = self._devices.get(new_zigpy_device.ieee)
         if zha_device is None:
             _LOGGER.warning(
                 "Reinterviewed device %s not found in ZHA",
                 new_zigpy_device.ieee,
             )
-            return
+            return None
 
         # A re-commissioned GPD is announced like a re-interview
         old_factory = _device_factory(zha_device.device)
@@ -579,9 +611,8 @@ class Gateway(AsyncUtilMixin, EventBase):
                 new_zigpy_device.ieee,
             )
             await zha_device.async_rebuild_from_zigpy_device(new_zigpy_device)
-            # The teardown absorbs the cancellation of a removal
-            if self._devices.get(new_zigpy_device.ieee) is not zha_device:
-                return
+            if self._is_operation_superseded(zha_device):
+                return None
         else:
             # A different quirk now matches. Replace the object with one dispatched by
             # `Device.new` against the freshly-resolved registry entry.
@@ -591,9 +622,8 @@ class Gateway(AsyncUtilMixin, EventBase):
                 new_zigpy_device.ieee,
             )
             await zha_device.async_teardown(emit_entity_events=True)
-            # The teardown absorbs the cancellation of a removal
-            if self._devices.get(new_zigpy_device.ieee) is not zha_device:
-                return
+            if self._is_operation_superseded(zha_device):
+                return None
 
             zha_device = Device.new(new_zigpy_device, self)
             self._devices[new_zigpy_device.ieee] = zha_device
@@ -629,12 +659,15 @@ class Gateway(AsyncUtilMixin, EventBase):
             # raised afterwards).
             zha_device.emit_reconfigure_done()
 
-        if not all_succeeded:
+        if not all_succeeded or self._is_operation_superseded(zha_device):
             # Don't emit `DeviceFullInitEvent(CONFIGURED)` — entities are
-            # partial after a failed rebuild.
-            return
+            # partial after a failed rebuild. A newer operation that is waiting has to
+            # finish the rebuild, so keep it marked as unfinished.
+            return None
 
+        self._unfinished_rebuilds.discard(new_zigpy_device.ieee)
         self._emit_device_full_init(zha_device, DevicePairingStatus.CONFIGURED)
+        return zha_device
 
     async def async_reinterview_device(self, ieee: EUI64) -> None:
         """Re-interview a device.
@@ -743,13 +776,15 @@ class Gateway(AsyncUtilMixin, EventBase):
         _LOGGER.info("Removing device %s - %s", device.ieee, f"0x{device.nwk:04x}")
         if (init_task := self._device_init_tasks.get(device.ieee)) is not None:
             init_task.cancel()
+        self._unfinished_rebuilds.discard(device.ieee)
+        self._unannounced_joins.discard(device.ieee)
 
         zha_device = self._devices.pop(device.ieee, None)
         if zha_device is not None:
             device_info = zha_device.extended_device_info
             self.track_task(
                 create_eager_task(
-                    self._async_remove_device(zha_device, init_task),
+                    self._async_remove_device(zha_device),
                     name="Gateway._async_remove_device",
                 )
             )
@@ -759,28 +794,23 @@ class Gateway(AsyncUtilMixin, EventBase):
                     DeviceRemovedEvent(device_info=device_info),
                 )
 
-    async def _async_remove_device(
-        self, zha_device: BaseDevice, init_task: asyncio.Task | None
-    ) -> None:
+    async def _async_remove_device(self, zha_device: BaseDevice) -> None:
         """Tear down a removed device, after its cancelled initialization has ended.
 
         Otherwise the initialization could still create entities after the teardown.
         """
-        if init_task is not None:
-            await asyncio.wait([init_task])
-        await zha_device.on_remove()
+        async with self._device_locks[zha_device.ieee]:
+            await zha_device.on_remove()
 
     def _emit_device_full_init(
-        self,
-        zha_device: BaseDevice,
-        pairing_status: DevicePairingStatus,
-        *,
-        new_join: bool = False,
+        self, zha_device: BaseDevice, pairing_status: DevicePairingStatus
     ) -> None:
-        """Announce an initialized device, unless it was removed in the meantime."""
-        if self._devices.get(zha_device.ieee) is not zha_device:
+        """Announce an initialized device, unless the operation was superseded."""
+        if self._is_operation_superseded(zha_device):
             return
 
+        new_join = zha_device.ieee in self._unannounced_joins
+        self._unannounced_joins.discard(zha_device.ieee)
         self.emit(
             ZHA_GW_MSG_DEVICE_FULL_INIT,
             DeviceFullInitEvent(
@@ -865,7 +895,15 @@ class Gateway(AsyncUtilMixin, EventBase):
             zha_device.status is not DeviceStatus.INITIALIZED,
         )
 
-        if zha_device.status is DeviceStatus.INITIALIZED:
+        if device.ieee in self._unfinished_rebuilds:
+            # The rebuild after a re-interview failed or was cancelled by this join: the
+            # ZHA device can still use the old zigpy device and lacks entities
+            rebuilt_device = await self._async_device_reinterviewed(device)
+            if rebuilt_device is None:
+                return
+            zha_device = rebuilt_device
+            zha_device.on_network = True
+        elif zha_device.status is DeviceStatus.INITIALIZED:
             # ZHA already has an initialized device so either the device was assigned a
             # new nwk or device was physically reset and added again without being removed
             _LOGGER.debug(
@@ -885,6 +923,7 @@ class Gateway(AsyncUtilMixin, EventBase):
         self._emit_device_full_init(zha_device, DevicePairingStatus.INITIALIZED)
 
     async def _async_device_joined(self, zha_device: BaseDevice) -> None:
+        self._unannounced_joins.add(zha_device.ieee)
         zha_device.available = True
         zha_device.on_network = True
 
@@ -892,9 +931,7 @@ class Gateway(AsyncUtilMixin, EventBase):
             await zha_device.async_configure()
             await zha_device.async_initialize()
 
-        self._emit_device_full_init(
-            zha_device, DevicePairingStatus.CONFIGURED, new_join=True
-        )
+        self._emit_device_full_init(zha_device, DevicePairingStatus.CONFIGURED)
 
     async def _async_device_rejoined(self, zha_device: BaseDevice) -> None:
         _LOGGER.debug(
@@ -1056,6 +1093,14 @@ class Gateway(AsyncUtilMixin, EventBase):
             self.application_controller.remove_listener(self)
             self.application_controller.groups.remove_listener(self)
 
+        # End all operations on devices first, they would create entities again. No new
+        # ones start without the listeners.
+        for init_task in list(self._device_init_tasks.values()):
+            init_task.cancel()
+        for device_lock in list(self._device_locks.values()):
+            async with device_lock:
+                pass
+
         for device in self._devices.values():
             # Also when `on_remove` fails, so no availability check outlives the gateway
             device.stop_availability_check()
@@ -1089,6 +1134,8 @@ class Gateway(AsyncUtilMixin, EventBase):
 
         self._devices.clear()
         self._groups.clear()
+        self._unfinished_rebuilds.clear()
+        self._unannounced_joins.clear()
 
     def handle_message(  # pylint: disable=unused-argument
         self,

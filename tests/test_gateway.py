@@ -10,6 +10,7 @@ import pytest
 from zhaquirks.builder import QuirkBuilder
 from zigpy.application import ControllerApplication
 from zigpy.config import CONF_NWK, CONF_NWK_COUNTRY_CODE
+import zigpy.device
 from zigpy.profiles import zha
 import zigpy.types
 from zigpy.zcl.clusters import general, lighting, measurement
@@ -1068,6 +1069,15 @@ def _lifecycle_events(
     ]
 
 
+def _full_init_events(events: list[Any]) -> list[tuple[DevicePairingStatus, bool]]:
+    """Return the pairing status and `new_join` of the events for initialized devices."""
+    return [
+        (event.device_info.pairing_status, event.new_join)
+        for event in events
+        if isinstance(event, DeviceFullInitEvent)
+    ]
+
+
 @pytest.mark.parametrize("new_model", ["Model_A", "Model_B"])
 @pytest.mark.parametrize("during_configuration", [False, True])
 async def test_device_removed_during_reinterview(
@@ -1188,6 +1198,367 @@ async def test_device_removed_during_join(
     assert [type(event) for event in _lifecycle_events(events)] == [DeviceRemovedEvent]
     assert not zha_device.platform_entities
     assert not zha_device._pending_entities
+
+
+@pytest.mark.parametrize("during_configuration", [False, True])
+@pytest.mark.parametrize("first_model", ["Model_A", "Model_B"])
+@pytest.mark.parametrize("second_model", ["Model_A", "Model_B", None])
+async def test_device_operation_replaces_running_rebuild(
+    zha_gateway: Gateway,
+    caplog: pytest.LogCaptureFixture,
+    during_configuration: bool,
+    first_model: str,
+    second_model: str | None,
+) -> None:
+    """Another re-interview or a rejoin during a rebuild leaves the device intact.
+
+    Without a second model, the re-interviewed device rejoins.
+    """
+    registry = _two_quirks_registry()
+
+    def new_zigpy_device(model: str) -> zigpy.device.ZigbeeDevice:
+        return create_mock_zigpy_device(
+            zha_gateway,
+            ZIGPY_DEVICE_LIGHT,
+            manufacturer="Fake_Manufacturer",
+            model=model,
+            registry=registry,
+        )
+
+    zigpy_device = new_zigpy_device("Model_A")
+    zha_device = await join_zigpy_device(zha_gateway, zigpy_device)
+    entity_keys = set(zha_device.platform_entities)
+    assert entity_keys
+    group = MagicMock(spec_set=Group)
+
+    configuring = asyncio.Event()
+
+    async def apply_custom_configuration() -> None:
+        configuring.set()
+        await asyncio.sleep(0.1)
+
+    first = new_zigpy_device(first_model)
+    first.apply_custom_configuration = apply_custom_configuration
+
+    events: list[Any] = []
+    zha_gateway.on_all_events(events.append)
+    entity_events: list[Any] = []
+    zha_device.on_all_events(entity_events.append)
+    caplog.clear()
+
+    zha_gateway.device_reinterviewed(first)
+    if during_configuration:
+        await configuring.wait()
+    assert configuring.is_set() is during_configuration
+
+    if second_model is None:
+        newest = first
+        zha_gateway.device_initialized(newest)
+    else:
+        newest = new_zigpy_device(second_model)
+        zha_gateway.device_reinterviewed(newest)
+    with patch.dict(zha_gateway.groups, {0x1234: group}):
+        await zha_gateway.async_block_till_done()
+
+    current_device = zha_gateway.devices[zigpy_device.ieee]
+    assert current_device.device is newest
+    assert set(current_device.platform_entities) == entity_keys
+    assert not current_device._pending_entities
+    assert not current_device._availability_check_stopped
+    assert current_device.available
+    if current_device is not zha_device:
+        assert not zha_device.platform_entities
+    # Groups are subscribed to the old entities until then
+    assert group.update_entity_subscriptions.called
+
+    # Only the operation that finished announces it
+    assert _full_init_events(events) == (
+        [(DevicePairingStatus.CONFIGURED, False)]
+        if second_model is not None
+        else [
+            (DevicePairingStatus.CONFIGURED, False),
+            (DevicePairingStatus.INITIALIZED, False),
+        ]
+    )
+
+    # Consumers get the entities of a rebuilt device from its events, but look up the
+    # entities of a replaced one
+    added = [e for e in entity_events if isinstance(e, DeviceEntityAddedEvent)]
+    assert len(added) == (len(entity_keys) if current_device is zha_device else 0)
+
+    assert "Failed to" not in caplog.text
+    assert "already taken" not in caplog.text
+    assert zigpy_device.ieee not in zha_gateway._device_init_tasks
+
+
+@pytest.mark.parametrize("during_initialization", [False, True])
+async def test_rejoin_finishes_rebuild_that_never_started(
+    zha_gateway: Gateway, during_initialization: bool
+) -> None:
+    """A rejoin takes over a rebuild that was still waiting for a previous one.
+
+    The previous one is tearing down entities, or absorbs the cancellation later on.
+    """
+    zigpy_device = create_mock_zigpy_device(zha_gateway, ZIGPY_DEVICE_LIGHT)
+    zha_device = await join_zigpy_device(zha_gateway, zigpy_device)
+    entity_keys = set(zha_device.platform_entities)
+
+    first = create_mock_zigpy_device(zha_gateway, ZIGPY_DEVICE_LIGHT)
+    second = create_mock_zigpy_device(zha_gateway, ZIGPY_DEVICE_LIGHT)
+
+    original_initialize = zha_device.async_initialize
+    initializing = asyncio.Event()
+
+    async def slow_initialize() -> None:
+        initializing.set()
+        with suppress(asyncio.CancelledError):
+            await asyncio.sleep(0.1)
+        await original_initialize()
+
+    with (
+        patch.object(
+            zha_device,
+            "async_rebuild_from_zigpy_device",
+            wraps=zha_device.async_rebuild_from_zigpy_device,
+        ) as rebuild,
+        patch.object(zha_device, "async_initialize", side_effect=slow_initialize),
+    ):
+        zha_gateway.device_reinterviewed(first)
+        if during_initialization:
+            await initializing.wait()
+        assert initializing.is_set() is during_initialization
+        zha_gateway.device_reinterviewed(second)
+        zha_gateway.device_initialized(second)
+        await zha_gateway.async_block_till_done()
+
+    # The second re-interview was cancelled before it rebuilt the device
+    assert rebuild.await_args_list == [call(first), call(second)]
+    assert zha_gateway.devices[zigpy_device.ieee] is zha_device
+    assert zha_device.device is second
+    assert set(zha_device.platform_entities) == entity_keys
+
+    # Later joins of the device are normal ones again
+    with patch.object(zha_device, "async_rebuild_from_zigpy_device") as rebuild:
+        zha_gateway.device_initialized(second)
+        await zha_gateway.async_block_till_done()
+    assert not rebuild.mock_calls
+
+
+@pytest.mark.parametrize("absorb_cancellation", [False, True])
+@pytest.mark.parametrize("reinterview", [False, True])
+async def test_new_device_announced_by_next_operation(
+    zha_gateway: Gateway, absorb_cancellation: bool, reinterview: bool
+) -> None:
+    """A new device is announced as such, also if its first join was cancelled.
+
+    Consumers only look up all entities of a device when it is new.
+    """
+    zigpy_device = create_mock_zigpy_device(zha_gateway, ZIGPY_DEVICE_LIGHT)
+    zha_device = zha_gateway.get_or_create_device(zigpy_device)
+    original_initialize = zha_device.async_initialize
+    started = asyncio.Event()
+
+    async def slow_initialize() -> None:
+        started.set()
+        try:
+            await asyncio.sleep(0.1)
+        except asyncio.CancelledError:
+            if not absorb_cancellation:
+                raise
+        await original_initialize()
+
+    events: list[Any] = []
+    zha_gateway.on_all_events(events.append)
+
+    with patch.object(zha_device, "async_initialize", side_effect=slow_initialize):
+        zha_gateway.device_initialized(zigpy_device)
+        await started.wait()
+
+    if reinterview:
+        zha_gateway.device_reinterviewed(
+            create_mock_zigpy_device(zha_gateway, ZIGPY_DEVICE_LIGHT)
+        )
+    else:
+        zha_gateway.device_initialized(zigpy_device)
+    await zha_gateway.async_block_till_done()
+
+    assert _full_init_events(events)[0] == (DevicePairingStatus.CONFIGURED, True)
+    assert not any(new_join for _, new_join in _full_init_events(events)[1:])
+    assert zha_device.platform_entities
+
+    # Only once: later joins are not new ones
+    events.clear()
+    zha_gateway.device_initialized(zha_device.device)
+    await zha_gateway.async_block_till_done()
+    assert _full_init_events(events) == [
+        (DevicePairingStatus.CONFIGURED, False),
+        (DevicePairingStatus.INITIALIZED, False),
+    ]
+
+
+async def test_rejoin_after_failed_rebuild(zha_gateway: Gateway) -> None:
+    """A rejoin repeats a rebuild that failed, so entities are added only once."""
+    zigpy_device = create_mock_zigpy_device(zha_gateway, ZIGPY_DEVICE_LIGHT)
+    zha_device = await join_zigpy_device(zha_gateway, zigpy_device)
+    entity_keys = set(zha_device.platform_entities)
+
+    events: list[Any] = []
+    zha_gateway.on_all_events(events.append)
+    zha_device.on_all_events(events.append)
+
+    reinterviewed = create_mock_zigpy_device(zha_gateway, ZIGPY_DEVICE_LIGHT)
+    with patch.object(zha_device, "async_initialize", side_effect=RuntimeError):
+        zha_gateway.device_reinterviewed(reinterviewed)
+        await zha_gateway.async_block_till_done()
+    assert not _full_init_events(events)
+
+    zha_gateway.device_initialized(reinterviewed)
+    await zha_gateway.async_block_till_done()
+
+    assert _full_init_events(events) == [
+        (DevicePairingStatus.CONFIGURED, False),
+        (DevicePairingStatus.INITIALIZED, False),
+    ]
+    added = [
+        (event.platform, event.unique_id)
+        for event in events
+        if isinstance(event, DeviceEntityAddedEvent)
+    ]
+    assert len(added) == len(entity_keys)
+    assert set(added) == entity_keys == set(zha_device.platform_entities)
+
+
+async def test_leave_and_rejoin_during_rebuild(zha_gateway: Gateway) -> None:
+    """A device that left during its rebuild is only available after it is back."""
+    zigpy_device = create_mock_zigpy_device(zha_gateway, ZIGPY_DEVICE_LIGHT)
+    zha_device = await join_zigpy_device(zha_gateway, zigpy_device)
+
+    reinterviewed = create_mock_zigpy_device(zha_gateway, ZIGPY_DEVICE_LIGHT)
+    zha_gateway.device_reinterviewed(reinterviewed)
+    zha_gateway.device_left(reinterviewed)
+    await zha_gateway.async_block_till_done()
+    assert zha_device.device is reinterviewed
+    assert not zha_device.on_network
+    assert not zha_device.available
+
+    zha_gateway.device_reinterviewed(reinterviewed)
+    zha_gateway.device_left(reinterviewed)
+    zha_gateway.device_initialized(reinterviewed)
+    await zha_gateway.async_block_till_done()
+    assert zha_device.on_network
+    assert zha_device.available
+    assert zha_device.platform_entities
+
+
+@pytest.mark.parametrize("during_rebuild", [False, True])
+async def test_rejoin_during_removal(
+    zha_gateway: Gateway, during_rebuild: bool
+) -> None:
+    """A device that joins again while it is torn down is set up from scratch."""
+    zigpy_device = create_mock_zigpy_device(zha_gateway, ZIGPY_DEVICE_LIGHT)
+    old_device = await join_zigpy_device(zha_gateway, zigpy_device)
+    entity_keys = set(old_device.platform_entities)
+
+    events: list[Any] = []
+    zha_gateway.on_all_events(events.append)
+
+    if during_rebuild:
+        zha_gateway.device_reinterviewed(
+            create_mock_zigpy_device(zha_gateway, ZIGPY_DEVICE_LIGHT)
+        )
+    zha_gateway.device_removed(zigpy_device)
+    assert old_device.platform_entities
+
+    rejoined = create_mock_zigpy_device(zha_gateway, ZIGPY_DEVICE_LIGHT, nwk=0x1234)
+    zha_gateway.device_initialized(rejoined)
+    await zha_gateway.async_block_till_done()
+
+    new_device = zha_gateway.devices[zigpy_device.ieee]
+    assert new_device is not old_device
+    assert new_device.device is rejoined
+    assert set(new_device.platform_entities) == entity_keys
+    assert not new_device._availability_check_stopped
+
+    assert not old_device.platform_entities
+    assert not old_device._pending_entities
+    assert old_device._availability_check_stopped
+
+    assert [
+        (type(event), event.device_info.nwk) for event in _lifecycle_events(events)
+    ] == [
+        (DeviceRemovedEvent, zigpy_device.nwk),
+        (DeviceFullInitEvent, rejoined.nwk),
+        (DeviceFullInitEvent, rejoined.nwk),
+    ]
+    assert _full_init_events(events) == [
+        (DevicePairingStatus.CONFIGURED, True),
+        (DevicePairingStatus.INITIALIZED, False),
+    ]
+
+
+@pytest.mark.parametrize("during_configuration", [False, True])
+@pytest.mark.parametrize("remove", [False, True])
+async def test_shutdown_during_rebuild(
+    zha_gateway: Gateway,
+    caplog: pytest.LogCaptureFixture,
+    during_configuration: bool,
+    remove: bool,
+) -> None:
+    """The shutdown ends a rebuild, or a removal waiting for it, before the teardown."""
+    zigpy_device = create_mock_zigpy_device(zha_gateway, ZIGPY_DEVICE_LIGHT)
+    zha_device = await join_zigpy_device(zha_gateway, zigpy_device)
+
+    configuring = asyncio.Event()
+
+    async def apply_custom_configuration() -> None:
+        configuring.set()
+        await asyncio.sleep(0.1)
+
+    reinterviewed = create_mock_zigpy_device(zha_gateway, ZIGPY_DEVICE_LIGHT)
+    reinterviewed.apply_custom_configuration = apply_custom_configuration
+
+    events: list[Any] = []
+    zha_gateway.on_all_events(events.append)
+    caplog.clear()
+
+    zha_gateway.device_reinterviewed(reinterviewed)
+    if during_configuration:
+        await configuring.wait()
+    assert configuring.is_set() is during_configuration
+    if remove:
+        zha_gateway.device_removed(reinterviewed)
+
+    original_shutdown = zha_gateway.application_controller.shutdown
+
+    async def controller_shutdown() -> None:
+        # The device is left alone from its teardown on, not only once the remaining
+        # tasks are cancelled at the end of the shutdown
+        assert all(task.done() for task in zha_gateway._device_init_tasks.values())
+        assert not zha_device.platform_entities
+        await original_shutdown()
+
+    with (
+        patch.object(
+            zha_device, "on_remove", side_effect=zha_device.on_remove
+        ) as on_remove,
+        patch.object(
+            zha_gateway.application_controller,
+            "shutdown",
+            side_effect=controller_shutdown,
+        ) as shutdown,
+    ):
+        await zha_gateway.shutdown()
+
+    assert on_remove.await_count == 1
+    assert shutdown.await_count == 1
+    assert [type(event) for event in _lifecycle_events(events)] == (
+        [DeviceRemovedEvent] if remove else []
+    )
+    assert not zha_device.platform_entities
+    assert not zha_device._pending_entities
+    assert zha_device._availability_check_stopped
+    assert not zha_gateway._unfinished_rebuilds
+    assert "Failed to" not in caplog.text
 
 
 async def test_gateway_device_initialized(
