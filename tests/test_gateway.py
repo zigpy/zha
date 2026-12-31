@@ -40,6 +40,7 @@ from zha.application.gateway import (
     DeviceJoinedDeviceInfo,
     DeviceJoinedEvent,
     DevicePairingStatus,
+    DeviceRemovedEvent,
     Gateway,
     RawDeviceInitializedDeviceInfo,
     RawDeviceInitializedEvent,
@@ -61,6 +62,22 @@ ZIGPY_DEVICE_BASIC = {
         SIG_EP_INPUT: [general.Basic.cluster_id],
         SIG_EP_OUTPUT: [],
         SIG_EP_TYPE: zha.DeviceType.ON_OFF_SWITCH,
+        SIG_EP_PROFILE: zha.PROFILE_ID,
+    }
+}
+
+
+# An enabled light has a polling task, so tearing one down has to wait for it to end
+ZIGPY_DEVICE_LIGHT = {
+    1: {
+        SIG_EP_INPUT: [
+            general.Basic.cluster_id,
+            general.OnOff.cluster_id,
+            general.LevelControl.cluster_id,
+            lighting.Color.cluster_id,
+        ],
+        SIG_EP_OUTPUT: [],
+        SIG_EP_TYPE: zha.DeviceType.COLOR_DIMMABLE_LIGHT,
         SIG_EP_PROFILE: zha.PROFILE_ID,
     }
 }
@@ -1028,6 +1045,134 @@ async def test_gateway_device_removed(zha_gateway: Gateway) -> None:
     zha_gateway.device_removed(zigpy_dev_basic)
     await zha_gateway.async_block_till_done()
     assert zha_dev_basic.ieee not in zha_gateway.devices
+
+
+def _two_quirks_registry() -> DeviceRegistry:
+    """Return a registry with a different quirk for each of two models."""
+    registry = DeviceRegistry()
+    for model in ("Model_A", "Model_B"):
+        (
+            QuirkBuilder("Fake_Manufacturer", model)
+            .friendly_name(model=f"Quirk {model}", manufacturer="Fake_Manufacturer")
+            .add_to_registry(registry)
+        )
+    return registry
+
+
+def _lifecycle_events(
+    events: list[Any],
+) -> list[DeviceFullInitEvent | DeviceRemovedEvent]:
+    """Return the events which announce an initialized or a removed device."""
+    return [
+        e for e in events if isinstance(e, DeviceFullInitEvent | DeviceRemovedEvent)
+    ]
+
+
+@pytest.mark.parametrize("new_model", ["Model_A", "Model_B"])
+@pytest.mark.parametrize("during_configuration", [False, True])
+async def test_device_removed_during_reinterview(
+    zha_gateway: Gateway,
+    caplog: pytest.LogCaptureFixture,
+    new_model: str,
+    during_configuration: bool,
+) -> None:
+    """A device removed while it is rebuilt after a re-interview stays removed.
+
+    The rebuild is either still tearing down the old entities or already configuring
+    the device, which is the same object or a new one (when another quirk matches).
+    """
+    registry = _two_quirks_registry()
+    zigpy_device = create_mock_zigpy_device(
+        zha_gateway,
+        ZIGPY_DEVICE_LIGHT,
+        manufacturer="Fake_Manufacturer",
+        model="Model_A",
+        registry=registry,
+    )
+    zha_device = await join_zigpy_device(zha_gateway, zigpy_device)
+    assert zha_device.platform_entities
+
+    reinterviewed = create_mock_zigpy_device(
+        zha_gateway,
+        ZIGPY_DEVICE_LIGHT,
+        manufacturer="Fake_Manufacturer",
+        model=new_model,
+        registry=registry,
+    )
+    configuring = asyncio.Event()
+
+    async def apply_custom_configuration() -> None:
+        configuring.set()
+        await asyncio.sleep(0.1)
+
+    reinterviewed.apply_custom_configuration = apply_custom_configuration
+
+    events: list[Any] = []
+    zha_gateway.on_all_events(events.append)
+    caplog.clear()
+
+    zha_gateway.device_reinterviewed(reinterviewed)
+    if during_configuration:
+        await configuring.wait()
+    assert configuring.is_set() is during_configuration
+
+    removed_device = zha_gateway.devices[zigpy_device.ieee]
+    init_task = zha_gateway._device_init_tasks[zigpy_device.ieee]
+    zha_gateway.device_removed(reinterviewed)
+    assert init_task.cancelling()
+    await zha_gateway.async_block_till_done()
+
+    assert zigpy_device.ieee not in zha_gateway.devices
+    assert zigpy_device.ieee not in zha_gateway._device_init_tasks
+    assert [type(event) for event in _lifecycle_events(events)] == [DeviceRemovedEvent]
+
+    # Nothing of the device is left running
+    for device in (zha_device, removed_device):
+        assert not device.platform_entities
+        assert not device._pending_entities
+        assert device._availability_check_stopped
+    assert "Failed to remove" not in caplog.text
+
+
+@pytest.mark.parametrize("method", ["async_configure", "async_initialize"])
+@pytest.mark.parametrize("absorb_cancellation", [False, True])
+async def test_device_removed_during_join(
+    zha_gateway: Gateway,
+    method: str,
+    absorb_cancellation: bool,
+) -> None:
+    """A device removed while it is joining isn't announced after its removal.
+
+    Tearing down an entity absorbs a cancellation, so the initialization can carry on.
+    """
+    zigpy_device = create_mock_zigpy_device(zha_gateway, ZIGPY_DEVICE_LIGHT)
+    zha_device = zha_gateway.get_or_create_device(zigpy_device)
+    original = getattr(zha_device, method)
+    started = asyncio.Event()
+
+    async def slow_operation() -> None:
+        started.set()
+        try:
+            await asyncio.sleep(0.1)
+        except asyncio.CancelledError:
+            if not absorb_cancellation:
+                raise
+        await original()
+
+    events: list[Any] = []
+    zha_gateway.on_all_events(events.append)
+
+    with patch.object(zha_device, method, side_effect=slow_operation):
+        zha_gateway.device_initialized(zigpy_device)
+        await started.wait()
+        zha_gateway.device_removed(zigpy_device)
+        await zha_gateway.async_block_till_done()
+
+    assert zigpy_device.ieee not in zha_gateway.devices
+    assert zigpy_device.ieee not in zha_gateway._device_init_tasks
+    assert [type(event) for event in _lifecycle_events(events)] == [DeviceRemovedEvent]
+    assert not zha_device.platform_entities
+    assert not zha_device._pending_entities
 
 
 async def test_gateway_device_initialized(

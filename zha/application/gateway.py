@@ -579,6 +579,9 @@ class Gateway(AsyncUtilMixin, EventBase):
                 new_zigpy_device.ieee,
             )
             await zha_device.async_rebuild_from_zigpy_device(new_zigpy_device)
+            # The teardown absorbs the cancellation of a removal
+            if self._devices.get(new_zigpy_device.ieee) is not zha_device:
+                return
         else:
             # A different quirk now matches. Replace the object with one dispatched by
             # `Device.new` against the freshly-resolved registry entry.
@@ -588,6 +591,9 @@ class Gateway(AsyncUtilMixin, EventBase):
                 new_zigpy_device.ieee,
             )
             await zha_device.async_teardown(emit_entity_events=True)
+            # The teardown absorbs the cancellation of a removal
+            if self._devices.get(new_zigpy_device.ieee) is not zha_device:
+                return
 
             zha_device = Device.new(new_zigpy_device, self)
             self._devices[new_zigpy_device.ieee] = zha_device
@@ -628,15 +634,7 @@ class Gateway(AsyncUtilMixin, EventBase):
             # partial after a failed rebuild.
             return
 
-        self.emit(
-            ZHA_GW_MSG_DEVICE_FULL_INIT,
-            DeviceFullInitEvent(
-                device_info=ExtendedDeviceInfoWithPairingStatus(
-                    pairing_status=DevicePairingStatus.CONFIGURED,
-                    **zha_device.extended_device_info.__dict__,
-                ),
-            ),
-        )
+        self._emit_device_full_init(zha_device, DevicePairingStatus.CONFIGURED)
 
     async def async_reinterview_device(self, ieee: EUI64) -> None:
         """Re-interview a device.
@@ -743,12 +741,16 @@ class Gateway(AsyncUtilMixin, EventBase):
     def device_removed(self, device: zigpy.device.BaseDevice) -> None:
         """Handle device being removed from the network."""
         _LOGGER.info("Removing device %s - %s", device.ieee, f"0x{device.nwk:04x}")
+        if (init_task := self._device_init_tasks.get(device.ieee)) is not None:
+            init_task.cancel()
+
         zha_device = self._devices.pop(device.ieee, None)
         if zha_device is not None:
             device_info = zha_device.extended_device_info
             self.track_task(
                 create_eager_task(
-                    zha_device.on_remove(), name="Gateway._async_remove_device"
+                    self._async_remove_device(zha_device, init_task),
+                    name="Gateway._async_remove_device",
                 )
             )
             if device_info is not None:
@@ -756,6 +758,39 @@ class Gateway(AsyncUtilMixin, EventBase):
                     ZHA_GW_MSG_DEVICE_REMOVED,
                     DeviceRemovedEvent(device_info=device_info),
                 )
+
+    async def _async_remove_device(
+        self, zha_device: BaseDevice, init_task: asyncio.Task | None
+    ) -> None:
+        """Tear down a removed device, after its cancelled initialization has ended.
+
+        Otherwise the initialization could still create entities after the teardown.
+        """
+        if init_task is not None:
+            await asyncio.wait([init_task])
+        await zha_device.on_remove()
+
+    def _emit_device_full_init(
+        self,
+        zha_device: BaseDevice,
+        pairing_status: DevicePairingStatus,
+        *,
+        new_join: bool = False,
+    ) -> None:
+        """Announce an initialized device, unless it was removed in the meantime."""
+        if self._devices.get(zha_device.ieee) is not zha_device:
+            return
+
+        self.emit(
+            ZHA_GW_MSG_DEVICE_FULL_INIT,
+            DeviceFullInitEvent(
+                device_info=ExtendedDeviceInfoWithPairingStatus(
+                    pairing_status=pairing_status,
+                    **zha_device.extended_device_info.__dict__,
+                ),
+                new_join=new_join,
+            ),
+        )
 
     def get_device(self, ieee: EUI64) -> BaseDevice | None:
         """Return Device for given ieee."""
@@ -847,14 +882,7 @@ class Gateway(AsyncUtilMixin, EventBase):
             )
             await self._async_device_joined(zha_device)
 
-        device_info = ExtendedDeviceInfoWithPairingStatus(
-            pairing_status=DevicePairingStatus.INITIALIZED,
-            **zha_device.extended_device_info.__dict__,
-        )
-        self.emit(
-            ZHA_GW_MSG_DEVICE_FULL_INIT,
-            DeviceFullInitEvent(device_info=device_info),
-        )
+        self._emit_device_full_init(zha_device, DevicePairingStatus.INITIALIZED)
 
     async def _async_device_joined(self, zha_device: BaseDevice) -> None:
         zha_device.available = True
@@ -864,15 +892,8 @@ class Gateway(AsyncUtilMixin, EventBase):
             await zha_device.async_configure()
             await zha_device.async_initialize()
 
-        self.emit(
-            ZHA_GW_MSG_DEVICE_FULL_INIT,
-            DeviceFullInitEvent(
-                device_info=ExtendedDeviceInfoWithPairingStatus(
-                    pairing_status=DevicePairingStatus.CONFIGURED,
-                    **zha_device.extended_device_info.__dict__,
-                ),
-                new_join=True,
-            ),
+        self._emit_device_full_init(
+            zha_device, DevicePairingStatus.CONFIGURED, new_join=True
         )
 
     async def _async_device_rejoined(self, zha_device: BaseDevice) -> None:
@@ -885,15 +906,7 @@ class Gateway(AsyncUtilMixin, EventBase):
         # but we don't have a way to tell currently
         await zha_device.async_configure()
 
-        self.emit(
-            ZHA_GW_MSG_DEVICE_FULL_INIT,
-            DeviceFullInitEvent(
-                device_info=ExtendedDeviceInfoWithPairingStatus(
-                    pairing_status=DevicePairingStatus.CONFIGURED,
-                    **zha_device.extended_device_info.__dict__,
-                )
-            ),
-        )
+        self._emit_device_full_init(zha_device, DevicePairingStatus.CONFIGURED)
         # Mark the device as unavailable, `async_initialize` will be called later
         zha_device.available = False
         zha_device.on_network = True
