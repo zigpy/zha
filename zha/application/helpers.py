@@ -171,6 +171,20 @@ async def get_matched_clusters(
 
 def convert_zcl_value(value: Any, field_type: Any) -> Any:
     """Convert user input to ZCL value."""
+    if issubclass(field_type, enum.Enum) and not issubclass(field_type, enum.Flag):
+        if isinstance(value, str):
+            with contextlib.suppress(ValueError):
+                value = int(value, 0)
+
+        if isinstance(value, int) and not isinstance(value, bool):
+            try:
+                return field_type(value)
+            except ValueError:
+                # Some enum8 fields (e.g. metering `unit_of_measure`) may not
+                # define a member for every valid value; pass the raw numeric
+                # value through instead of failing.
+                return int(value)
+
     if issubclass(field_type, enum.Flag):
         if isinstance(value, str):
             with contextlib.suppress(ValueError):
