@@ -1,6 +1,7 @@
 """Test zha application helpers."""
 
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 import voluptuous as vol
@@ -8,7 +9,13 @@ from zigpy.device import ZigbeeDevice
 from zigpy.profiles import zha
 import zigpy.types as t
 from zigpy.zcl.clusters.general import Basic, Identify, OnOff
+from zigpy.zcl.clusters.hvac import Thermostat
 from zigpy.zcl.clusters.security import IasZone
+from zigpy.zcl.foundation import (
+    Status,
+    WriteAttributesResponse,
+    WriteAttributesStatusRecord,
+)
 
 from tests.common import (
     SIG_EP_INPUT,
@@ -26,7 +33,9 @@ from zha.application.helpers import (
     convert_zcl_value,
     get_matched_clusters,
     qr_to_install_code,
+    write_attributes_safe,
 )
+from zha.exceptions import ZHAException
 
 IEEE_GROUPABLE_DEVICE = "01:2d:6f:00:0a:90:69:e8"
 IEEE_GROUPABLE_DEVICE2 = "02:2d:6f:00:0a:90:69:e8"
@@ -119,6 +128,49 @@ async def test_get_matched_clusters(
     assert not await get_matched_clusters(not_bindable_zha_device, remote_zha_device)
 
 
+@pytest.mark.parametrize(
+    ("name", "value", "failed_id", "message"),
+    [
+        # Two attributes with the same ID, one of them manufacturer-specific
+        ("occupied_heating_setpoint", 2100, 0x0012, "occupied_heating_setpoint=2100"),
+        ("vacation_mode", 1, 0x0012, "vacation_mode=1"),
+        # The failed attribute isn't the given one
+        ("occupied_heating_setpoint", 2100, 0x0025, "programing_oper_mode=unknown"),
+        ("occupied_heating_setpoint", 2100, 0xABCD, "0xabcd=unknown"),
+    ],
+)
+async def test_write_attributes_safe_error(
+    zha_gateway: Gateway, name: str, value: int, failed_id: int, message: str
+) -> None:
+    """Test the attribute named in the error of a failed write."""
+    zigpy_device = create_mock_zigpy_device(
+        zha_gateway,
+        {
+            1: {
+                SIG_EP_INPUT: [Basic.cluster_id, Thermostat.cluster_id],
+                SIG_EP_OUTPUT: [],
+                SIG_EP_TYPE: zha.DeviceType.THERMOSTAT,
+                SIG_EP_PROFILE: zha.PROFILE_ID,
+            }
+        },
+        manufacturer="ubisys",
+        model="H1",
+    )
+    cluster = zigpy_device.endpoints[1].thermostat
+    cluster.write_attributes = AsyncMock(
+        return_value=[
+            WriteAttributesResponse(
+                [WriteAttributesStatusRecord(Status.INVALID_VALUE, failed_id)]
+            )
+        ]
+    )
+
+    with pytest.raises(
+        ZHAException, match=f"^Failed to write attribute {message}: .*INVALID_VALUE"
+    ):
+        await write_attributes_safe(cluster, {name: value})
+
+
 class SomeEnum(t.enum8):
     """Some enum."""
 
@@ -184,6 +236,45 @@ class SomeFlag(t.bitmap8):
 def test_convert_zcl_value(text: Any, field_type: Any, result: Any) -> None:
     """Test converting ZCL values."""
     assert convert_zcl_value(text, field_type) == result
+
+
+@pytest.mark.parametrize(
+    "field_type",
+    [t.LVBytes, t.LVBytesSize2, t.LongOctetString, t.LimitedLVBytes(16), t.Bytes],
+)
+def test_convert_zcl_value_octet_string(field_type: Any) -> None:
+    """Test converting octet strings from text, and rejecting an int."""
+    for value in (
+        "0102ff",
+        "b'\\x01\\x02\\xff'",
+        b"\x01\x02\xff",
+        bytearray(b"\x01\x02\xff"),
+        [0x01, 0x02, 0xFF],
+    ):
+        converted = convert_zcl_value(value, field_type)
+        assert type(converted) is field_type
+        assert converted == b"\x01\x02\xff"
+
+    # An int (or a bool) would otherwise become that many zero bytes
+    for value in (3, True):
+        with pytest.raises(TypeError):
+            convert_zcl_value(value, field_type)
+
+
+def test_convert_zcl_value_octet_string_own_constructor() -> None:
+    """Test that an octet string type with its own constructor parses the text."""
+
+    class Name(t.LVBytes):
+        """An octet string created from text."""
+
+        def __new__(cls, value: str | bytes) -> "Name":
+            if isinstance(value, str):
+                value = value.encode()
+            return super().__new__(cls, value)
+
+    converted = convert_zcl_value("0102", Name)
+    assert type(converted) is Name
+    assert converted == b"0102"
 
 
 def test_convert_to_zcl_values() -> None:
