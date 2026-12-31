@@ -1100,10 +1100,12 @@ async def test_device_removed_during_reinterview(
         registry=registry,
     )
     configuring = asyncio.Event()
+    configured = asyncio.Event()
 
     async def apply_custom_configuration() -> None:
         configuring.set()
         await asyncio.sleep(0.1)
+        configured.set()
 
     reinterviewed.apply_custom_configuration = apply_custom_configuration
 
@@ -1122,6 +1124,8 @@ async def test_device_removed_during_reinterview(
     assert init_task.cancelling()
     await zha_gateway.async_block_till_done()
 
+    # The removed device isn't configured (any further)
+    assert not configured.is_set()
     assert zigpy_device.ieee not in zha_gateway.devices
     assert zigpy_device.ieee not in zha_gateway._device_init_tasks
     assert [type(event) for event in _lifecycle_events(events)] == [DeviceRemovedEvent]
@@ -1134,19 +1138,30 @@ async def test_device_removed_during_reinterview(
     assert "Failed to remove" not in caplog.text
 
 
-@pytest.mark.parametrize("method", ["async_configure", "async_initialize"])
+@pytest.mark.parametrize(
+    ("rejoin", "method"),
+    [
+        (False, "async_configure"),
+        (False, "async_initialize"),
+        (True, "async_configure"),
+    ],
+)
 @pytest.mark.parametrize("absorb_cancellation", [False, True])
 async def test_device_removed_during_join(
     zha_gateway: Gateway,
+    rejoin: bool,
     method: str,
     absorb_cancellation: bool,
 ) -> None:
-    """A device removed while it is joining isn't announced after its removal.
+    """A device removed while it is (re)joining isn't announced after its removal.
 
     Tearing down an entity absorbs a cancellation, so the initialization can carry on.
     """
     zigpy_device = create_mock_zigpy_device(zha_gateway, ZIGPY_DEVICE_LIGHT)
-    zha_device = zha_gateway.get_or_create_device(zigpy_device)
+    if rejoin:
+        zha_device = await join_zigpy_device(zha_gateway, zigpy_device)
+    else:
+        zha_device = zha_gateway.get_or_create_device(zigpy_device)
     original = getattr(zha_device, method)
     started = asyncio.Event()
 
