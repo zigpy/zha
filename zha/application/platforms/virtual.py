@@ -169,9 +169,15 @@ class IasZoneEnrollment(VirtualEntity):
             self.debug("Updated alarm state: %s", zone_status)
         elif command_id == IasZone.ClientCommandDefs.enroll.id:
             self.debug("Enroll requested")
+            # This answers a request, so unlike the pro-active response it has to carry
+            # the TSN of the request and must not ask for a default response
             self._cluster.create_catching_task(
                 self._cluster.enroll_response(
-                    enroll_response_code=IasZone.EnrollResponse.Success, zone_id=0
+                    enroll_response_code=IasZone.EnrollResponse.Success,
+                    zone_id=0,
+                    tsn=tsn,
+                    expect_reply=False,
+                    disable_default_response=True,
                 )
             )
 
