@@ -179,16 +179,14 @@ class DoorLock(BaseLock, ZclPlatformEntity):
 
     async def async_update(self) -> None:
         """Poll lock_state from the cluster."""
+        # A successful read updates the state through its attribute event. A failed one
+        # has to keep it: the cached value can predate the last command.
         await safe_read(
             self._cluster,
             [DoorLockCluster.AttributeDefs.lock_state.name],
             allow_cache=False,
             only_cache=False,
         )
-        value = self._cluster.get(DoorLockCluster.AttributeDefs.lock_state.name)
-        if value is not None:
-            self._state = VALUE_TO_STATE.get(value, self._state)
-            self.maybe_emit_state_changed_event()
 
     def restore_external_state_attributes(
         self,
