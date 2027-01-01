@@ -2209,6 +2209,79 @@ async def test_on_off_report_during_off_transition_is_applied(
     assert entity.state.brightness == 128
 
 
+@pytest.mark.parametrize("turn_on", [False, True])
+@pytest.mark.parametrize("reported", [False, True])
+@patch(
+    "zigpy.zcl.clusters.general.LevelControl.request",
+    new=AsyncMock(return_value=[sentinel.data, zcl_f.Status.SUCCESS]),
+)
+@patch(
+    "zigpy.zcl.clusters.general.OnOff.request",
+    new=AsyncMock(return_value=[sentinel.data, zcl_f.Status.SUCCESS]),
+)
+@pytest.mark.parametrize("polled", ["on_off", "current_level"])
+async def test_poll_started_before_transition_does_not_undo_command(
+    zha_gateway: Gateway, turn_on: bool, reported: bool, polled: str
+) -> None:
+    """Test that a poll answered with the state from before a command is ignored.
+
+    The light is sent a command while the answer to a poll is still on its way. A
+    light that doesn't report its state would be shown with the old state from the
+    end of the transition until the next poll. Reports that arrive while the poll is
+    still running are applied.
+    """
+    device = await device_light_1_mock(zha_gateway)
+    on_off = device.device.endpoints[1].on_off
+    level = device.device.endpoints[1].level
+    entity = get_entity(device, platform=Platform.LIGHT)
+
+    await send_attributes_report(zha_gateway, on_off, {"on_off": not turn_on})
+    await send_attributes_report(zha_gateway, level, {"current_level": 50})
+    await zha_gateway.async_block_till_done()
+    assert bool(entity.state.on) is not turn_on
+    assert entity.state.brightness == 50
+
+    on_off.PLUGGED_ATTR_READS = {"on_off": not turn_on}
+    level.PLUGGED_ATTR_READS = {"current_level": 50}
+    polled_cluster = on_off if polled == "on_off" else level
+    read_attributes_raw = polled_cluster.read_attributes_raw
+    answer = asyncio.Event()
+    requested = asyncio.Event()
+
+    async def delayed_read(*args: Any, **kwargs: Any) -> Any:
+        requested.set()
+        await answer.wait()
+        return await read_attributes_raw(*args, **kwargs)
+
+    zha_gateway.config.allow_polling = True
+    with patch.object(polled_cluster, "read_attributes_raw", new=delayed_read):
+        poll = asyncio.create_task(entity.async_update())
+        await requested.wait()
+
+        if turn_on:
+            await entity.async_turn_on(brightness=200)
+        else:
+            await entity.async_turn_off(transition=1)
+        assert entity.is_transitioning
+
+        if reported:
+            await send_attributes_report(zha_gateway, on_off, {"on_off": turn_on})
+            await send_attributes_report(zha_gateway, level, {"current_level": 120})
+
+        answer.set()
+        await poll
+
+    await asyncio.sleep(2)
+    await zha_gateway.async_block_till_done()
+    assert not entity.is_transitioning
+
+    assert bool(entity.state.on) is turn_on
+    if reported:
+        assert entity.state.brightness == 120
+    else:
+        assert entity.state.brightness == (200 if turn_on else 1)
+
+
 @patch(
     "zigpy.zcl.clusters.general.OnOff.request",
     new=AsyncMock(return_value=[sentinel.data, zcl_f.Status.SUCCESS]),
