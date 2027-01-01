@@ -1046,6 +1046,89 @@ async def test_analog_input_complex(zha_gateway: Gateway) -> None:
     assert entity.state.suggested_display_precision == 2
 
 
+@pytest.mark.parametrize(
+    ("application_type", "device_class", "state_class"),
+    [
+        (
+            AnalogInputType.Energy_Kilo_Watt_Hours,
+            SensorDeviceClass.ENERGY,
+            SensorStateClass.TOTAL_INCREASING,
+        ),
+        (
+            AnalogInputType.Power_Watts,
+            SensorDeviceClass.POWER,
+            SensorStateClass.MEASUREMENT,
+        ),
+    ],
+)
+async def test_analog_input_state_class(
+    zha_gateway: Gateway,
+    application_type: AnalogInputType,
+    device_class: SensorDeviceClass,
+    state_class: SensorStateClass,
+) -> None:
+    """Test that an energy analog input is a total, other ones are measurements."""
+    zigpy_dev = await zigpy_device_from_json(
+        zha_gateway.application_controller,
+        "tests/data/devices/espressif-zigbeeanalogdevice.json",
+    )
+    zigpy_dev.endpoints[1].analog_input.update_attribute(
+        AnalogInput.AttributeDefs.application_type.id,
+        int(ApplicationType(group=0, type=application_type, index=0xFFFF)),
+    )
+
+    zha_dev = await join_zigpy_device(zha_gateway, zigpy_dev)
+    entity = get_entity(
+        zha_dev, platform=Platform.SENSOR, exact_entity_type=AnalogInputSensor
+    )
+
+    assert entity.state.device_class is device_class
+    assert entity.state.state_class is state_class
+
+
+@pytest.mark.parametrize(
+    ("application_type", "state_class"),
+    [
+        (AnalogInputType.Energy_Kilo_Watt_Hours, SensorStateClass.TOTAL),
+        (AnalogInputType.Count, SensorStateClass.TOTAL_INCREASING),
+    ],
+)
+async def test_analog_input_quirk_state_class(
+    zha_gateway: Gateway,
+    application_type: AnalogInputType,
+    state_class: SensorStateClass,
+) -> None:
+    """Test that the state class a quirk gives an analog input is kept."""
+    registry = DeviceRegistry()
+    zigpy_dev = await zigpy_device_from_json(
+        zha_gateway.application_controller,
+        "tests/data/devices/espressif-zigbeeanalogdevice.json",
+    )
+    zigpy_dev.endpoints[1].analog_input.update_attribute(
+        AnalogInput.AttributeDefs.application_type.id,
+        int(ApplicationType(group=0, type=application_type, index=0xFFFF)),
+    )
+
+    (
+        QuirkBuilder(zigpy_dev.manufacturer, zigpy_dev.model)
+        .change_entity_metadata(
+            endpoint_id=1,
+            cluster_id=AnalogInput.cluster_id,
+            new_state_class=state_class,
+        )
+        .add_to_registry(registry)
+    )
+
+    zha_dev = await join_zigpy_device(zha_gateway, registry.resolve(zigpy_dev))
+    entity = get_entity(
+        zha_dev, platform=Platform.SENSOR, exact_entity_type=AnalogInputSensor
+    )
+    assert entity.state.state_class is state_class
+
+    await zha_dev.recompute_entities()
+    assert entity.state.state_class is state_class
+
+
 @pytest.mark.parametrize("resolution", [0.0, float("inf")])
 async def test_analog_input_bogus_resolution(
     zha_gateway: Gateway, resolution: float

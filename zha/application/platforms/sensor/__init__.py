@@ -666,6 +666,14 @@ class AnalogInputSensor(Sensor):
                 self._cluster.get(AnalogInput.AttributeDefs.engineering_units.name)
             )
 
+        # Home Assistant only accepts totals for the energy device class. Only replace
+        # the default, so a state class set by a quirk is kept.
+        if (
+            self._attr_device_class is SensorDeviceClass.ENERGY
+            and self._attr_state_class is SensorStateClass.MEASUREMENT
+        ):
+            self._attr_state_class = SensorStateClass.TOTAL_INCREASING
+
         # Resolution indicates the minimum change in value that can be detected.
         # Guard against 0 resolution reported by some devices.
         self._attr_suggested_display_precision = None
