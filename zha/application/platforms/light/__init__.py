@@ -796,9 +796,15 @@ class BaseSharedLight(BaseLight):
         self._transition_brightness_buffer = None
         self._transition_on_off_buffer = None
         if isinstance(self, LightGroup):
-            for platform_entity in self.group.get_platform_entities(Light.PLATFORM):
-                assert isinstance(platform_entity, Light)
-                platform_entity.transition_on()
+            self._set_transitioning_members(
+                [
+                    platform_entity
+                    for platform_entity in self.group.get_platform_entities(
+                        Light.PLATFORM
+                    )
+                    if isinstance(platform_entity, Light)
+                ]
+            )
 
         self._async_unsub_transition_listener()
 
@@ -864,9 +870,7 @@ class BaseSharedLight(BaseLight):
             self._transition_on_off_buffer = None
         self.maybe_emit_state_changed_event()
         if isinstance(self, LightGroup):
-            for platform_entity in self.group.get_platform_entities(Light.PLATFORM):
-                assert isinstance(platform_entity, Light)
-                platform_entity.transition_off()
+            self._set_transitioning_members([])
 
             if self._debounced_member_refresh is not None:
                 self.debug("transition complete - refreshing group member states")
@@ -1345,6 +1349,7 @@ class LightGroup(BaseSharedLight, GroupEntity):
         self._color_cluster = group.zigpy_group.endpoint[Color.cluster_id]
         self._identify_cluster = group.zigpy_group.endpoint[Identify.cluster_id]
         self._members_changed_during_transition: bool = False
+        self._transitioning_members: list[Light] = []
 
         self._debounced_member_refresh: Debouncer | None = Debouncer(
             self.group.gateway,
@@ -1447,6 +1452,21 @@ class LightGroup(BaseSharedLight, GroupEntity):
             return
         if self._debounced_member_refresh:
             await self._debounced_member_refresh.async_call()
+
+    def _set_transitioning_members(self, members: list[Light]) -> None:
+        """Set the lights that wait for the transition of this group to end.
+
+        The ones that no longer do are released even if they have left the group since,
+        or they would keep ignoring their own reports and polls.
+        """
+        for light in self._transitioning_members:
+            if light not in members:
+                light.transition_off()
+
+        for light in members:
+            light.transition_on()
+
+        self._transitioning_members = members
 
     def on_members_changed(self) -> None:
         """Recompute the state after members were added to or removed from the group.
