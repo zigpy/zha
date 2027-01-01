@@ -13,7 +13,7 @@ import itertools
 import logging
 from typing import TYPE_CHECKING, Any
 
-from zigpy.zcl import ReportingConfig
+from zigpy.zcl import AttributeReadEvent, ReportingConfig
 from zigpy.zcl.clusters.general import Identify, LevelControl, OnOff
 from zigpy.zcl.clusters.lighting import Color, ColorCapabilities, Options
 from zigpy.zcl.foundation import Status
@@ -1012,6 +1012,7 @@ class Light(BaseSharedLight, ZclPlatformEntity):
         self._identify_cluster = device.identify_cluster
 
         self._refresh_task: asyncio.Task | None = None
+        self._running_polls: int = 0
 
         self.recompute_capabilities()
 
@@ -1105,6 +1106,9 @@ class Light(BaseSharedLight, ZclPlatformEntity):
             return
         value = max(0, min(254, event.value))
         if self.is_transitioning:
+            if self._is_outdated_poll_result(event):
+                self.debug("ignoring level from a poll started before the transition")
+                return
             self.debug(
                 "received level change event %s while transitioning - buffering",
                 event,
@@ -1156,11 +1160,23 @@ class Light(BaseSharedLight, ZclPlatformEntity):
         self.debug("group transition completed - unsetting member transitioning flag")
         self._transitioning_group = False
 
+    def _is_outdated_poll_result(self, event: AttributeEvent) -> bool:
+        """Return if an event received during a transition is from an earlier poll.
+
+        Polls don't start during a transition, so a running one started before it and
+        may have read the state from before the command. `async_update` ignores the
+        result as well.
+        """
+        return self._running_polls > 0 and isinstance(event, AttributeReadEvent)
+
     def handle_attribute_updated(self, event: AttributeEvent) -> None:
         """Set the state."""
         if event.attribute_id != OnOff.AttributeDefs.on_off.id:
             return
         if self.is_transitioning:
+            if self._is_outdated_poll_result(event):
+                self.debug("ignoring onoff from a poll started before the transition")
+                return
             self.debug(
                 "received onoff %s while transitioning - buffering",
                 event.value,
@@ -1187,6 +1203,14 @@ class Light(BaseSharedLight, ZclPlatformEntity):
             return
         self.debug("polling current state")
 
+        self._running_polls += 1
+        try:
+            await self._poll_state()
+        finally:
+            self._running_polls -= 1
+
+    async def _poll_state(self) -> None:
+        """Read the state from the light, unless a transition starts meanwhile."""
         if self._on_off_cluster is not None:
             results = await safe_read(
                 self._on_off_cluster,
@@ -1197,7 +1221,7 @@ class Light(BaseSharedLight, ZclPlatformEntity):
             state = results.get(OnOff.AttributeDefs.on_off.name)
             # check if transition started whilst waiting for polled state
             if self.is_transitioning:
-                return  # type: ignore[unreachable]
+                return
 
             if state is not None:
                 self._state = state
@@ -1215,7 +1239,7 @@ class Light(BaseSharedLight, ZclPlatformEntity):
             level = results.get(LevelControl.AttributeDefs.current_level.name)
             # check if transition started whilst waiting for polled state
             if self.is_transitioning:
-                return  # type: ignore[unreachable]
+                return
             if level is not None:
                 self._brightness = level
 
@@ -1241,7 +1265,7 @@ class Light(BaseSharedLight, ZclPlatformEntity):
             # for the polled attributes, so abort if we are transitioning,
             # as that state will not be accurate
             if self.is_transitioning:
-                return  # type: ignore[unreachable]
+                return
 
             if (color_mode := results.get("color_mode")) is not None:
                 # Determine the effective color mode: if only one mode is
