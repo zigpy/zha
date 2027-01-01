@@ -2283,6 +2283,58 @@ async def test_poll_started_before_transition_does_not_undo_command(
 
 
 @patch(
+    "zigpy.zcl.clusters.lighting.Color.request",
+    new=AsyncMock(return_value=[sentinel.data, zcl_f.Status.SUCCESS]),
+)
+@patch(
+    "zigpy.zcl.clusters.general.LevelControl.request",
+    new=AsyncMock(return_value=[sentinel.data, zcl_f.Status.SUCCESS]),
+)
+@patch(
+    "zigpy.zcl.clusters.general.OnOff.request",
+    new=AsyncMock(return_value=[sentinel.data, zcl_f.Status.SUCCESS]),
+)
+async def test_color_poll_started_before_transition_is_ignored(
+    zha_gateway: Gateway,
+) -> None:
+    """Test that the color from a poll is ignored if a command was sent meanwhile."""
+    device = await device_light_1_mock(zha_gateway)
+    color = device.device.endpoints[1].light_color
+    entity = get_entity(device, platform=Platform.LIGHT)
+
+    color.PLUGGED_ATTR_READS = {
+        "color_mode": lighting.Color.ColorMode.Color_temperature,
+        "color_temperature": 200,
+    }
+    zha_gateway.config.allow_polling = True
+    await entity.async_update()
+    assert entity.state.color_temp == 200
+
+    read_attributes_raw = color.read_attributes_raw
+    answer = asyncio.Event()
+    requested = asyncio.Event()
+
+    async def delayed_read(*args: Any, **kwargs: Any) -> Any:
+        requested.set()
+        await answer.wait()
+        return await read_attributes_raw(*args, **kwargs)
+
+    with patch.object(color, "read_attributes_raw", new=delayed_read):
+        poll = asyncio.create_task(entity.async_update())
+        await requested.wait()
+        await entity.async_turn_on(color_temp=350)
+        assert entity.is_transitioning
+        answer.set()
+        await poll
+
+    await asyncio.sleep(2)
+    await zha_gateway.async_block_till_done()
+    assert not entity.is_transitioning
+    assert entity.state.color_mode == ColorMode.COLOR_TEMP
+    assert entity.state.color_temp == 350
+
+
+@patch(
     "zigpy.zcl.clusters.general.OnOff.request",
     new=AsyncMock(return_value=[sentinel.data, zcl_f.Status.SUCCESS]),
 )
