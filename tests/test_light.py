@@ -2692,6 +2692,90 @@ async def test_group_member_change_during_off_transition(
     assert entity.state.off_brightness == 200
 
 
+@pytest.mark.parametrize(
+    ("member_count", "command_after_removal", "delete_group"),
+    [
+        (2, False, False),
+        (3, False, False),
+        (3, True, False),
+        (3, False, True),
+    ],
+)
+@patch(
+    "zigpy.zcl.clusters.general.LevelControl.request",
+    new=AsyncMock(return_value=[sentinel.data, zcl_f.Status.SUCCESS]),
+)
+@patch(
+    "zigpy.zcl.clusters.general.OnOff.request",
+    new=AsyncMock(return_value=[sentinel.data, zcl_f.Status.SUCCESS]),
+)
+async def test_group_member_removed_during_transition_is_released(
+    zha_gateway: Gateway,
+    member_count: int,
+    command_after_removal: bool,
+    delete_group: bool,
+) -> None:
+    """Test that a light that leaves the group mid-transition follows its reports.
+
+    The group marks its members as transitioning. A light removed before the
+    transition ends must be unmarked as well, or it ignores its reports and polls
+    from then on. With two members, the removal also drops the group entity.
+    Deleting the group removes all of its lights.
+    """
+    devices = [
+        await device_light_1_mock(zha_gateway),
+        await device_light_2_mock(zha_gateway),
+        await device_light_3_mock(zha_gateway),
+    ][:member_count]
+    removed_device = devices[-1]
+    removed_reference = GroupMemberReference(ieee=removed_device.ieee, endpoint_id=1)
+
+    zha_group: Group = await zha_gateway.async_create_zigpy_group(
+        "Test Group",
+        [GroupMemberReference(ieee=device.ieee, endpoint_id=1) for device in devices],
+    )
+    await zha_gateway.async_block_till_done()
+
+    group_entity: GroupEntity = get_group_entity(zha_group, platform=Platform.LIGHT)
+    removed = get_entity(removed_device, platform=Platform.LIGHT)
+    remaining = get_entity(devices[0], platform=Platform.LIGHT)
+
+    await group_entity.async_turn_on(brightness=100, transition=5)
+    await zha_gateway.async_block_till_done()
+    assert removed.is_transitioning
+
+    if delete_group:
+        await zha_gateway.async_remove_zigpy_group(zha_group.group_id)
+    else:
+        await zha_group.async_remove_members([removed_reference])
+    await zha_gateway.async_block_till_done()
+    assert len(zha_group.members) == (0 if delete_group else member_count - 1)
+
+    # the light is still fading, it is released when the transition ends
+    assert removed.is_transitioning
+
+    if command_after_removal:
+        # the new transition is not one of the removed light
+        await group_entity.async_turn_on(brightness=200, transition=5)
+        await zha_gateway.async_block_till_done()
+        assert not removed.is_transitioning
+        assert remaining.is_transitioning
+
+    await asyncio.sleep(8)
+    await zha_gateway.async_block_till_done()
+    assert not group_entity.is_transitioning
+    assert not remaining.is_transitioning
+    assert not removed.is_transitioning
+
+    await send_attributes_report(
+        zha_gateway,
+        removed_device.device.endpoints[1].level,
+        {general.LevelControl.AttributeDefs.current_level.id: 42},
+    )
+    await zha_gateway.async_block_till_done()
+    assert removed.state.brightness == 42
+
+
 @patch(
     "zigpy.zcl.clusters.general.LevelControl.request",
     new=AsyncMock(return_value=[sentinel.data, zcl_f.Status.SUCCESS]),
