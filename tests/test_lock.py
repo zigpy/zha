@@ -1,7 +1,9 @@
 """Test zha lock."""
 
-from unittest.mock import patch
+from typing import Any
+from unittest.mock import AsyncMock, patch
 
+import pytest
 import zigpy.profiles.zha
 from zigpy.zcl.clusters import closures, general
 import zigpy.zcl.foundation as zcl_f
@@ -258,3 +260,44 @@ async def test_lock_state_restoration_ignores_unavailable(
     for state in ("unavailable", "unknown", None):
         entity.restore_external_state_attributes(state=state)
         assert entity.state.is_locked is False
+
+
+@pytest.mark.parametrize(
+    "read_result",
+    [
+        pytest.param({"side_effect": TimeoutError()}, id="timeout"),
+        pytest.param(
+            {"return_value": ({}, {"lock_state": zcl_f.Status.FAILURE})},
+            id="failure_status",
+        ),
+    ],
+)
+async def test_lock_failed_poll_keeps_commanded_state(
+    zha_gateway: Gateway, read_result: dict[str, Any]
+) -> None:
+    """A failed poll doesn't bring back the state from before the last command."""
+    zigpy_device = create_mock_zigpy_device(zha_gateway, ZIGPY_LOCK)
+    zha_device = await join_zigpy_device(zha_gateway, zigpy_device)
+    cluster = zigpy_device.endpoints[1].door_lock
+    entity = get_entity(zha_device, platform=Platform.LOCK)
+
+    await send_attributes_report(
+        zha_gateway,
+        cluster,
+        {closures.DoorLock.AttributeDefs.lock_state: closures.LockState.Unlocked},
+    )
+    assert entity.state.is_locked is False
+
+    # the lock accepts the command, but its report of the new state is lost
+    with patch("zigpy.zcl.Cluster.request", return_value=[zcl_f.Status.SUCCESS]):
+        await entity.async_lock()
+    assert entity.state.is_locked is True
+
+    with patch.object(cluster, "read_attributes", AsyncMock(**read_result)):
+        await entity.async_update()
+    assert entity.state.is_locked is True
+
+    # a successful poll still updates the state
+    cluster.PLUGGED_ATTR_READS = {"lock_state": closures.LockState.Unlocked}
+    await entity.async_update()
+    assert entity.state.is_locked is False
