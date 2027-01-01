@@ -14,6 +14,7 @@ import zigpy.exceptions
 from zigpy.profiles import zha
 import zigpy.profiles.zha
 from zigpy.typing import UNDEFINED
+from zigpy.zcl import foundation
 from zigpy.zcl.clusters import general, measurement, security
 from zigpy.zcl.clusters.general import OnOff
 
@@ -462,3 +463,39 @@ async def test_ias_zone_enroll_response_sent_when_cie_addr_write_fails(
     assert cluster.enroll_response.mock_calls == [
         call(enroll_response_code=security.IasZone.EnrollResponse.Success, zone_id=0)
     ]
+
+
+async def test_ias_zone_enroll_request_answered_with_its_tsn(
+    zha_gateway: Gateway,
+) -> None:
+    """Test the response to an enroll request belongs to the request's transaction."""
+    zigpy_device = create_mock_zigpy_device(zha_gateway, DEVICE_IAS)
+    await join_zigpy_device(zha_gateway, zigpy_device)
+    await zha_gateway.async_block_till_done(wait_background_tasks=True)
+
+    cluster = zigpy_device.endpoints[1].ias_zone
+    cluster.endpoint.request.reset_mock()
+
+    hdr = make_zcl_header(
+        security.IasZone.ClientCommandDefs.enroll.id, global_command=False, tsn=0x42
+    )
+    cluster.handle_message(
+        hdr,
+        security.IasZone.ClientCommandDefs.enroll.schema(
+            zone_type=security.IasZone.ZoneType.Motion_Sensor,
+            manufacturer_code=0x1234,
+        ),
+    )
+    await zha_gateway.async_block_till_done(wait_background_tasks=True)
+
+    # zigpy sends its default response to the request separately, with `reply`
+    cluster.endpoint.request.assert_awaited_once()
+    request = cluster.endpoint.request.await_args.kwargs
+    assert request["sequence"] == 0x42
+    assert request["expect_reply"] is False
+
+    rsp_hdr, payload = foundation.ZCLHeader.deserialize(request["data"])
+    assert rsp_hdr.command_id == security.IasZone.ServerCommandDefs.enroll_response.id
+    assert rsp_hdr.tsn == 0x42
+    assert rsp_hdr.frame_control.disable_default_response
+    assert payload == b"\x00\x00"  # Success, zone ID 0
