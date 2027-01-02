@@ -616,6 +616,12 @@ class Gateway(AsyncUtilMixin, EventBase):
         for group in self._groups.values():
             group.update_entity_subscriptions()
 
+            # The group wasn't subscribed while the new entities read their initial
+            # state, which can differ from the one of the entities they replace
+            if any(member.device is zha_device for member in group.members):
+                for group_entity in group.group_entities.values():
+                    group_entity.on_members_changed()
+
         if not configure_succeeded:
             # `async_configure()` didn't reach its own emit; emit explicitly so
             # the HA reconfigure dialog unsticks.  Skipped when configure

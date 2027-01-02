@@ -10,6 +10,7 @@ import pytest
 from zhaquirks.builder import QuirkBuilder
 from zigpy.application import ControllerApplication
 from zigpy.config import CONF_NWK, CONF_NWK_COUNTRY_CODE
+import zigpy.device
 from zigpy.profiles import zha
 import zigpy.types
 from zigpy.zcl.clusters import general, lighting, measurement
@@ -1196,6 +1197,74 @@ async def test_reinterview_replaces_device_when_quirk_changes(
     assert new_zha_device is not zha_device
     assert new_zha_device.quirk_applied
     assert new_zha_device.model == "Quirk B"
+
+
+@pytest.mark.parametrize("on_before", [False, True])
+@pytest.mark.parametrize(
+    ("device_type", "platform", "state_attribute"),
+    [
+        (zha.DeviceType.ON_OFF_LIGHT, Platform.LIGHT, "on"),
+        (zha.DeviceType.ON_OFF_PLUG_IN_UNIT, Platform.SWITCH, "is_on"),
+    ],
+)
+async def test_reinterview_updates_group_state(
+    zha_gateway: Gateway,
+    device_type: zha.DeviceType,
+    platform: Platform,
+    state_attribute: str,
+    on_before: bool,
+) -> None:
+    """A group follows the state a member has after its re-interview."""
+
+    def create_device(ieee: str, on: bool) -> zigpy.device.ZigbeeDevice:
+        zigpy_device = create_mock_zigpy_device(
+            zha_gateway,
+            {
+                1: {
+                    SIG_EP_INPUT: [general.OnOff.cluster_id, general.Groups.cluster_id],
+                    SIG_EP_OUTPUT: [],
+                    SIG_EP_TYPE: device_type,
+                    SIG_EP_PROFILE: zha.PROFILE_ID,
+                }
+            },
+            ieee=ieee,
+        )
+        zigpy_device.endpoints[1].on_off.PLUGGED_ATTR_READS = {
+            general.OnOff.AttributeDefs.on_off.name: on
+        }
+        return zigpy_device
+
+    old_zigpy_device = create_device(IEEE_GROUPABLE_DEVICE, on_before)
+    device_1 = await join_zigpy_device(zha_gateway, old_zigpy_device)
+    device_2 = await join_zigpy_device(
+        zha_gateway, create_device(IEEE_GROUPABLE_DEVICE2, False)
+    )
+
+    zha_group = await zha_gateway.async_create_zigpy_group(
+        "Test Group",
+        [
+            GroupMemberReference(ieee=device_1.ieee, endpoint_id=1),
+            GroupMemberReference(ieee=device_2.ieee, endpoint_id=1),
+        ],
+    )
+    await zha_gateway.async_block_till_done()
+
+    group_entity = get_group_entity(zha_group, platform=platform)
+    assert bool(getattr(group_entity.state, state_attribute)) is on_before
+
+    # The device was switched without reporting it. zigpy moves the group membership
+    # to the new device before it announces the re-interview
+    new_zigpy_device = create_device(IEEE_GROUPABLE_DEVICE, not on_before)
+    zigpy_group = zha_group.zigpy_group
+    zigpy_group.remove_member(old_zigpy_device.endpoints[1], suppress_event=True)
+    zigpy_group.add_member(new_zigpy_device.endpoints[1])
+    zha_gateway.device_reinterviewed(new_zigpy_device)
+    await zha_gateway.async_block_till_done()
+
+    member_entity = get_entity(device_1, platform=platform)
+    assert new_zigpy_device.endpoints[1].on_off.get("on_off") == (not on_before)
+    assert bool(getattr(member_entity.state, state_attribute)) is not on_before
+    assert bool(getattr(group_entity.state, state_attribute)) is not on_before
 
 
 async def test_reinterview_swap_emits_full_init_configured(
