@@ -10,6 +10,7 @@ coordinator group joining, and client-cluster attribute cache synchronization.
 from __future__ import annotations
 
 import asyncio
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from zigpy.device import ZigbeeDevice
@@ -250,12 +251,14 @@ class OnOffClientCacheSync(VirtualEntity):
         super().__init__(endpoint=endpoint, device=device, **kwargs)
         self._off_listener: asyncio.TimerHandle | None = None
 
+    def on_add(self) -> None:
+        """Run when entity is added."""
+        super().on_add()
+        self._resume_timed_off()
+
     async def on_remove(self) -> None:
         """Cancel tasks and timers this entity owns."""
-        if self._off_listener is not None:
-            self._off_listener.cancel()
-            self._off_listener = None
-
+        self._cancel_off_listener()
         await super().on_remove()
 
     @property
@@ -276,6 +279,7 @@ class OnOffClientCacheSync(VirtualEntity):
             OnOff.ServerCommandDefs.off.name,
             OnOff.ServerCommandDefs.off_with_effect.name,
         ):
+            self._end_timed_off()
             self._cluster.update_attribute(OnOff.AttributeDefs.on_off.id, t.Bool.false)
         elif cmd in (
             OnOff.ServerCommandDefs.on.name,
@@ -286,17 +290,16 @@ class OnOffClientCacheSync(VirtualEntity):
             should_accept = args[0]
             on_time = args[1]
             if should_accept == 0 or (should_accept == 1 and bool(self.on_off)):
-                if self._off_listener is not None:
-                    self._off_listener.cancel()
-                    self._off_listener = None
+                self._cancel_off_listener()
+                self._set_on_time(on_time)
                 self._cluster.update_attribute(
                     OnOff.AttributeDefs.on_off.id, t.Bool.true
                 )
                 if on_time > 0:
-                    self._off_listener = asyncio.get_running_loop().call_later(
-                        on_time / 10, self._set_to_off
-                    )
+                    self._schedule_off(on_time / 10)
         elif cmd == "toggle":
+            if self.on_off:
+                self._end_timed_off()
             self._cluster.update_attribute(
                 OnOff.AttributeDefs.on_off.id, not bool(self.on_off)
             )
@@ -307,6 +310,10 @@ class OnOffClientCacheSync(VirtualEntity):
 
     def handle_attribute_updated(self, event: AttributeEvent) -> None:
         """Relay attribute updates on this client cluster as zha_events."""
+        # Only cached to resume a timed off, the command itself is relayed already
+        if event.attribute_id == OnOff.AttributeDefs.on_time.id:
+            return
+
         self.emit_cluster_zha_event(
             SIGNAL_ATTR_UPDATED,
             {
@@ -317,9 +324,63 @@ class OnOffClientCacheSync(VirtualEntity):
             },
         )
 
+    def _cancel_off_listener(self) -> None:
+        """Cancel the pending timed off, if any."""
+        if self._off_listener is not None:
+            self._off_listener.cancel()
+            self._off_listener = None
+
+    def _schedule_off(self, delay: float) -> None:
+        """Turn off after `delay` seconds."""
+        self._off_listener = asyncio.get_running_loop().call_later(
+            delay, self._set_to_off
+        )
+
+    def _resume_timed_off(self) -> None:
+        """Resume a timed off that was pending when the entity was last removed.
+
+        The device never sends an off command for it, so `on_off` would stay on.
+        """
+        if not (on_time := self._cached_on_time()):
+            return
+
+        if not self.on_off:
+            # Turned off without a command, e.g. by a quirk
+            self._end_timed_off()
+            return
+
+        started = self._cluster._attr_cache.get_last_updated(
+            self._cluster.find_attribute(OnOff.AttributeDefs.on_time.name)
+        )
+        elapsed = (datetime.now(UTC) - started).total_seconds()
+        # A clock that was set back must not extend the time
+        remaining = on_time / 10 - max(elapsed, 0)
+
+        if remaining > 0:
+            self._schedule_off(remaining)
+        else:
+            self._set_to_off()
+
+    def _cached_on_time(self) -> int | None:
+        """Return the cached on time, `None` if a quirk's cluster doesn't define it."""
+        if OnOff.AttributeDefs.on_time.name not in self._cluster.attributes_by_name:
+            return None
+        return self._cluster.get(OnOff.AttributeDefs.on_time.name, 0)
+
+    def _set_on_time(self, on_time: int) -> None:
+        """Cache the on time of a timed off, so that it survives a restart."""
+        cached = self._cached_on_time()
+        if cached is not None and (on_time or cached):
+            self._cluster.update_attribute(OnOff.AttributeDefs.on_time.id, on_time)
+
+    def _end_timed_off(self) -> None:
+        """Forget the pending timed off, if any."""
+        self._cancel_off_listener()
+        self._set_on_time(0)
+
     def _set_to_off(self) -> None:
         """Clear the on_off cache when the timed_off duration elapses."""
-        self._off_listener = None
+        self._end_timed_off()
         self._cluster.update_attribute(OnOff.AttributeDefs.on_off.id, t.Bool.false)
 
 
