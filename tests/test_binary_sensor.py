@@ -2,11 +2,13 @@
 
 import asyncio
 from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from unittest.mock import AsyncMock, call
 
 import pytest
 from zhaquirks.builder import QuirkBuilder
+from zhaquirks.clusters import CustomCluster
 from zhaquirks.device import CustomZigpyDevice
 from zhaquirks.tuya import TuyaCommand
 from zhaquirks.tuya.tuya_valve import ParksideTuyaValveManufCluster
@@ -14,8 +16,10 @@ import zigpy.exceptions
 from zigpy.profiles import zha
 import zigpy.profiles.zha
 from zigpy.typing import UNDEFINED
+from zigpy.zcl import ClusterType
 from zigpy.zcl.clusters import general, measurement, security
 from zigpy.zcl.clusters.general import OnOff
+from zigpy.zcl.foundation import BaseAttributeDefs, ZCLCommandDef
 
 from tests.common import (
     SIG_EP_INPUT,
@@ -44,6 +48,7 @@ from zha.application.platforms.binary_sensor import (
 from zha.application.platforms.binary_sensor.const import BinarySensorDeviceClass
 from zha.application.platforms.const import SMARTTHINGS_ACCELERATION_CLUSTER
 from zha.quirks import DeviceRegistry
+from zha.zigbee.device import Device
 
 DEVICE_IAS = {
     1: {
@@ -382,6 +387,180 @@ async def test_onoff_client_binary_sensor_on_with_timed_off(
     hdr = make_zcl_header(OnOff.ServerCommandDefs.off.id, global_command=False)
     cluster.handle_message(hdr, [])
     await zha_gateway.async_block_till_done()
+    assert entity.is_on is False
+
+
+async def _restart_device(zha_gateway: Gateway, zha_device: Device) -> BinarySensor:
+    """Recreate a device from the zigpy cache like a restart, return its sensor."""
+    await zha_device.on_remove()
+    zha_device = Device.new(zha_device.device, zha_gateway)
+    zha_gateway.devices[zha_device.ieee] = zha_device
+    await zha_device.async_initialize(from_cache=True)
+    await zha_gateway.async_block_till_done()
+    return get_entity(zha_device, Platform.BINARY_SENSOR, entity_type=BinarySensor)
+
+
+@pytest.mark.parametrize(
+    ("elapsed", "remaining"),
+    [
+        (100, 80),
+        # The on time has passed while ZHA was not running
+        (600, 0),
+        # The clock was set back
+        (-600, 180),
+    ],
+)
+async def test_onoff_client_binary_sensor_timed_off_after_restart(
+    zha_gateway: Gateway, elapsed: int, remaining: int
+) -> None:
+    """Test that a pending timed off is resumed after a restart."""
+    zigpy_device = await zigpy_device_from_json(
+        zha_gateway.application_controller,
+        "tests/data/devices/ikea-of-sweden-tradfri-motion-sensor.json",
+    )
+    zha_device = await join_zigpy_device(zha_gateway, zigpy_device)
+    zha_events: list[Any] = []
+    zha_device.on_event("zha_event", zha_events.append)
+
+    cluster = zigpy_device.endpoints[1].out_clusters[OnOff.cluster_id]
+    hdr = make_zcl_header(
+        OnOff.ServerCommandDefs.on_with_timed_off.id, global_command=False
+    )
+    cluster.handle_message(hdr, [0, 1800, 0])
+    await zha_gateway.async_block_till_done()
+
+    # The cached on time isn't relayed
+    assert [event.data["command"] for event in zha_events] == [
+        "attribute_updated",
+        "on_with_timed_off",
+    ]
+
+    cluster._attr_cache.set_value(
+        OnOff.AttributeDefs.on_time,
+        1800,
+        last_updated=datetime.now(UTC) - timedelta(seconds=elapsed),
+    )
+
+    entity = await _restart_device(zha_gateway, zha_device)
+
+    # The first state is already right, a consumer reads it right away
+    assert entity.is_on is (remaining > 0)
+
+    if remaining:
+        await asyncio.sleep(remaining - 5)
+        assert entity.is_on is True
+
+    await asyncio.sleep(10)
+    assert entity.is_on is False
+
+
+@pytest.mark.parametrize(
+    "commands",
+    [
+        (OnOff.ServerCommandDefs.off, OnOff.ServerCommandDefs.on),
+        (OnOff.ServerCommandDefs.toggle, OnOff.ServerCommandDefs.toggle),
+    ],
+)
+async def test_onoff_client_binary_sensor_off_cancels_timed_off(
+    zha_gateway: Gateway, commands: tuple[ZCLCommandDef, ...]
+) -> None:
+    """Test that turning off ends a timed off, also for a later restart."""
+    zigpy_device = await zigpy_device_from_json(
+        zha_gateway.application_controller,
+        "tests/data/devices/ikea-of-sweden-tradfri-motion-sensor.json",
+    )
+    zha_device = await join_zigpy_device(zha_gateway, zigpy_device)
+    entity = get_entity(zha_device, Platform.BINARY_SENSOR, entity_type=BinarySensor)
+    cluster = zigpy_device.endpoints[1].out_clusters[OnOff.cluster_id]
+
+    for command, args in (
+        (OnOff.ServerCommandDefs.on_with_timed_off, [0, 1800, 0]),
+        *((command, []) for command in commands),
+    ):
+        hdr = make_zcl_header(command.id, global_command=False)
+        cluster.handle_message(hdr, args)
+        await zha_gateway.async_block_till_done()
+
+    await asyncio.sleep(200)
+    assert entity.is_on is True
+
+    entity = await _restart_device(zha_gateway, zha_device)
+    await asyncio.sleep(200)
+    assert entity.is_on is True
+
+
+async def test_onoff_client_binary_sensor_stale_on_time_after_restart(
+    zha_gateway: Gateway,
+) -> None:
+    """Test that a leftover on time doesn't turn off a sensor that is on later."""
+    zigpy_device = await zigpy_device_from_json(
+        zha_gateway.application_controller,
+        "tests/data/devices/ikea-of-sweden-tradfri-motion-sensor.json",
+    )
+    zha_device = await join_zigpy_device(zha_gateway, zigpy_device)
+    cluster = zigpy_device.endpoints[1].out_clusters[OnOff.cluster_id]
+    cluster.update_attribute(OnOff.AttributeDefs.on_off.id, False)
+    cluster.update_attribute(OnOff.AttributeDefs.on_time.id, 1800)
+
+    await _restart_device(zha_gateway, zha_device)
+    assert cluster.get(OnOff.AttributeDefs.on_time.name) == 0
+
+    hdr = make_zcl_header(OnOff.ServerCommandDefs.on.id, global_command=False)
+    cluster.handle_message(hdr, [])
+
+    zha_device = zha_gateway.devices[zigpy_device.ieee]
+    entity = await _restart_device(zha_gateway, zha_device)
+    await asyncio.sleep(200)
+    assert entity.is_on is True
+
+
+async def test_onoff_client_timed_off_without_on_time_attribute(
+    zha_gateway: Gateway,
+) -> None:
+    """Test a timed off if a quirk's cluster doesn't define the on time attribute."""
+
+    class OnOffClient(CustomCluster, OnOff):
+        """OnOff cluster with its own attribute definitions."""
+
+        class AttributeDefs(BaseAttributeDefs):
+            """Attribute definitions."""
+
+            on_off = OnOff.AttributeDefs.on_off
+
+    registry = DeviceRegistry()
+    (
+        QuirkBuilder("Fake", "Motion")
+        .replaces(OnOffClient, cluster_type=ClusterType.Client)
+        .add_to_registry(registry)
+    )
+    zigpy_device = registry.resolve(
+        create_mock_zigpy_device(
+            zha_gateway,
+            {
+                1: {
+                    SIG_EP_PROFILE: zha.PROFILE_ID,
+                    SIG_EP_TYPE: zha.DeviceType.ON_OFF_SENSOR,
+                    SIG_EP_INPUT: [],
+                    SIG_EP_OUTPUT: [OnOff.cluster_id],
+                }
+            },
+            manufacturer="Fake",
+            model="Motion",
+        )
+    )
+    zha_device = await join_zigpy_device(zha_gateway, zigpy_device)
+    entity = get_entity(zha_device, Platform.BINARY_SENSOR, entity_type=BinarySensor)
+    cluster = zigpy_device.endpoints[1].out_clusters[OnOff.cluster_id]
+    assert isinstance(cluster, OnOffClient)
+
+    hdr = make_zcl_header(
+        OnOff.ServerCommandDefs.on_with_timed_off.id, global_command=False
+    )
+    cluster.handle_message(hdr, [0, 1800, 0])
+    await asyncio.sleep(175)
+    assert entity.is_on is True
+
+    await asyncio.sleep(10)
     assert entity.is_on is False
 
 
