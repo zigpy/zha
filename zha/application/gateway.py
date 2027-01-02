@@ -376,6 +376,18 @@ class Gateway(AsyncUtilMixin, EventBase):
 
         assert self.application_controller
         for zigpy_device in self.application_controller.devices.values():
+            # A device can join while the radio starts. Until zigpy has interviewed it, its
+            # endpoints and quirk are not known: `device_initialized` adds it afterwards
+            if (
+                zigpy_device.original_signature is None
+                and zigpy_device.ieee not in self._devices
+            ):
+                _LOGGER.debug(
+                    "Not loading device %s, it was not interviewed yet",
+                    zigpy_device.ieee,
+                )
+                continue
+
             zha_device = self.get_or_create_device(zigpy_device)
             delta_msg = "not known"
             if zha_device.last_seen is not None:
