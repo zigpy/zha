@@ -614,7 +614,19 @@ class Gateway(AsyncUtilMixin, EventBase):
         # torn-down entities and re-subscribe to whatever new entities exist.
         # Run this even on partial rebuild — old subscriptions are always dead.
         for group in self._groups.values():
+            # zigpy doesn't announce a member that it dropped because its endpoint no
+            # longer exists, but the cached members still include it
+            old_members = {(m.device.ieee, m.endpoint_id) for m in group.members}
             group.update_entity_subscriptions()
+            members = {(m.device.ieee, m.endpoint_id) for m in group.members}
+
+            # The group wasn't subscribed while the new entities read their initial
+            # state, which can differ from the one of the entities they replace
+            if members != old_members or any(
+                ieee == zha_device.ieee for ieee, _ in members
+            ):
+                for group_entity in group.group_entities.values():
+                    group_entity.on_members_changed()
 
         if not configure_succeeded:
             # `async_configure()` didn't reach its own emit; emit explicitly so
