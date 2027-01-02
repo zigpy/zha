@@ -82,6 +82,31 @@ async def test_alarm_control_panel_default_response_first(zha_gateway: Gateway) 
     ]
 
 
+async def test_alarm_control_panel_no_failed_tries_limit(zha_gateway: Gateway) -> None:
+    """Test that codes never trigger the alarm if the maximum of failed tries is 0."""
+    zha_gateway.config.config.alarm_control_panel_options.failed_tries = 0
+    zigpy_device: ZigbeeDevice = await zigpy_device_from_json(
+        zha_gateway.application_controller,
+        "tests/data/devices/frient-a-s-kepzb-110-0x00020005.json",
+    )
+    zha_device: Device = await join_zigpy_device(zha_gateway, zigpy_device)
+    alarm_entity = zha_device.get_entity(Platform.ALARM_CONTROL_PANEL)
+
+    with patch("zigpy.zcl.clusters.security.IasAce.client_command", new=AsyncMock()):
+        await alarm_entity.async_alarm_arm_away("4321")
+        assert alarm_entity.state.alarm_state == AlarmState.ARMED_AWAY
+
+        # wrong codes are still rejected
+        for _ in range(5):
+            await alarm_entity.async_alarm_disarm("0000")
+            assert alarm_entity.state.alarm_state == AlarmState.ARMED_AWAY
+
+        await alarm_entity.async_alarm_disarm("4321")
+        assert alarm_entity.state.alarm_state == AlarmState.DISARMED
+
+        await zha_gateway.async_block_till_done()
+
+
 @patch(
     "zigpy.zcl.clusters.security.IasAce.client_command",
     new=AsyncMock(return_value=[sentinel.data, zcl_f.Status.SUCCESS]),
