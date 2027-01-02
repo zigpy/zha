@@ -82,6 +82,40 @@ async def test_alarm_control_panel_default_response_first(zha_gateway: Gateway) 
     ]
 
 
+async def test_alarm_control_panel_empty_master_code(zha_gateway: Gateway) -> None:
+    """Test that no code is needed if the master code is empty."""
+    zha_gateway.config.config.alarm_control_panel_options.master_code = ""
+    zigpy_device: ZigbeeDevice = await zigpy_device_from_json(
+        zha_gateway.application_controller,
+        "tests/data/devices/frient-a-s-kepzb-110-0x00020005.json",
+    )
+    zha_device: Device = await join_zigpy_device(zha_gateway, zigpy_device)
+    cluster = zigpy_device.endpoints[44].out_clusters[security.IasAce.cluster_id]
+    alarm_entity = zha_device.get_entity(Platform.ALARM_CONTROL_PANEL)
+
+    with patch("zigpy.zcl.clusters.security.IasAce.client_command", new=AsyncMock()):
+        # Home Assistant passes `None` if no code is entered
+        await alarm_entity.async_alarm_arm_away()
+        assert alarm_entity.state.alarm_state == AlarmState.ARMED_AWAY
+        await alarm_entity.async_alarm_disarm()
+        assert alarm_entity.state.alarm_state == AlarmState.DISARMED
+
+        # devices send an empty code or leave it out
+        for args in (["", 0], [None, None]):
+            await alarm_entity.async_alarm_arm_away()
+            cluster.listener_event(
+                "cluster_command", 1, 0, [security.IasAce.ArmMode.Disarm, *args]
+            )
+            assert alarm_entity.state.alarm_state == AlarmState.DISARMED
+
+        # a wrong code is still rejected
+        await alarm_entity.async_alarm_arm_away()
+        await alarm_entity.async_alarm_disarm("0000")
+        assert alarm_entity.state.alarm_state == AlarmState.ARMED_AWAY
+
+        await zha_gateway.async_block_till_done()
+
+
 @patch(
     "zigpy.zcl.clusters.security.IasAce.client_command",
     new=AsyncMock(return_value=[sentinel.data, zcl_f.Status.SUCCESS]),

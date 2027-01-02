@@ -226,7 +226,8 @@ class AlarmControlPanel(BaseAlarmControlPanel, ZclPlatformEntity):
             },
         )
 
-        zigbee_reply = self._arm_map[mode](code)
+        # Home Assistant passes `None` if no code is entered, devices can send an empty one
+        zigbee_reply = self._arm_map[mode](code or "")
         self._device.gateway.async_send_in_background(
             zigbee_reply, name=f"arm_response_{self.unique_id}"
         )
