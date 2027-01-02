@@ -231,7 +231,8 @@ class AlarmControlPanel(BaseAlarmControlPanel, ZclPlatformEntity):
             zigbee_reply, name=f"arm_response_{self.unique_id}"
         )
 
-        if self.invalid_tries >= self.max_invalid_tries:
+        # Wrong codes never trigger the alarm if the maximum is 0
+        if 0 < self.max_invalid_tries <= self.invalid_tries:
             self.alarm_status = AceCluster.AlarmStatus.Emergency
             self.armed_state = AceCluster.PanelStatus.In_Alarm
             self._emit_zha_event(
