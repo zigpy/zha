@@ -10,6 +10,8 @@ import pytest
 from zhaquirks.builder import QuirkBuilder
 from zigpy.application import ControllerApplication
 from zigpy.config import CONF_NWK, CONF_NWK_COUNTRY_CODE
+import zigpy.device
+import zigpy.endpoint
 from zigpy.profiles import zha
 import zigpy.types
 from zigpy.zcl.clusters import general, lighting, measurement
@@ -27,6 +29,7 @@ from tests.common import (
     get_entity,
     get_group_entity,
     join_zigpy_device,
+    patch_cluster_for_testing,
     zigpy_device_from_json,
 )
 from zha.application import Platform
@@ -273,6 +276,69 @@ async def test_gateway_starts_entity_exception(
         await zha_gateway.shutdown()
 
 
+async def test_device_joining_while_radio_starts(
+    zha_data: ZHAData,
+    zigpy_app_controller: ControllerApplication,
+) -> None:
+    """Test a device whose interview is still running when the devices are loaded."""
+    ieee = zigpy.types.EUI64.convert("11:22:33:44:55:66:77:88")
+    interviewed = asyncio.Event()
+
+    async def discover(self: zigpy.device.ZigbeeDevice) -> None:
+        await interviewed.wait()
+        self.node_desc = zdo_t.NodeDescriptor(
+            logical_type=zdo_t.LogicalType.Router, manufacturer_code=4151
+        )
+        self.manufacturer = "Fake_Manufacturer"
+        self.model = "Fake_Model"
+        endpoint = self.add_endpoint(1)
+        endpoint.profile_id = zha.PROFILE_ID
+        endpoint.device_type = zha.DeviceType.ON_OFF_PLUG_IN_UNIT
+        endpoint.status = zigpy.endpoint.Status.ZDO_INIT
+        endpoint.add_input_cluster(general.Basic.cluster_id)
+        endpoint.add_input_cluster(general.OnOff.cluster_id)
+        for cluster in endpoint.in_clusters.values():
+            patch_cluster_for_testing(cluster)
+
+    async def start_network() -> None:
+        # The radio already receives messages, but ZHA does not listen to zigpy yet
+        zigpy_app_controller.handle_join(nwk=0x1234, ieee=ieee, parent_nwk=None)
+
+    with (
+        patch(
+            "bellows.zigbee.application.ControllerApplication.new",
+            return_value=zigpy_app_controller,
+        ),
+        patch.object(zigpy_app_controller, "start_network", start_network),
+        patch("zigpy.device.ZigbeeDevice._discover", discover),
+    ):
+        zha_gateway = await Gateway.async_from_config(zha_data)
+        await zha_gateway.async_initialize()
+        await zha_gateway.async_initialize_devices_and_entities()
+        await zha_gateway.async_block_till_done()
+
+        events: list[Any] = []
+        zha_gateway.on_all_events(events.append)
+        interviewed.set()
+        await asyncio.sleep(0.1)
+        await zha_gateway.async_block_till_done()
+
+    zha_device = zha_gateway.get_device(ieee)
+    assert zha_device is not None
+    assert zha_device.manufacturer == "Fake_Manufacturer"
+    assert zha_device.model == "Fake_Model"
+    assert list(zha_device.endpoints) == [1]
+    assert get_entity(zha_device, platform=Platform.SWITCH)
+    assert zha_device.device.endpoints[1].on_off.bind.await_count == 1
+
+    # It is announced like any other new device
+    assert [
+        event.new_join for event in events if isinstance(event, DeviceFullInitEvent)
+    ] == [True, False]
+
+    await zha_gateway.shutdown()
+
+
 async def test_startup_initializes_devices_from_cache_once(
     zha_data: ZHAData,
     zigpy_app_controller: ControllerApplication,
@@ -280,9 +346,11 @@ async def test_startup_initializes_devices_from_cache_once(
     """Test that startup initializes devices from the zigpy cache only once."""
 
     zha_data.config.device_options.enable_mains_startup_polling = False
-    zigpy_app_controller.add_device(
+    zigpy_dev = zigpy_app_controller.add_device(
         nwk=0x1234, ieee=zigpy.types.EUI64.convert("11:22:33:44:55:66:77:88")
     )
+    # Like a device loaded from the database
+    zigpy_dev.original_signature = zigpy_dev.get_signature()
 
     with (
         patch(
